@@ -128,7 +128,7 @@ class McpSseClient:
         threading.Thread(target=self._read_stream, daemon=True).start()
         if not self._ready.wait(timeout):
             raise RuntimeError("MCP: never received the SSE 'endpoint' event "
-                               "(is pricing-service up with HARBOR_MCP_ENABLED=true?)")
+                               "(is pricing-service up, and is MCP_API_KEY a key that has not been revoked?)")
 
     def _read_stream(self):
         req = urllib.request.Request(
@@ -242,7 +242,7 @@ def main():
             "  Local: copy .env.example to .env and fill it in.\n"
             "  Deploy: set MCP_API_KEY (and MCP_BASE_URL, LLM_BASE_URL, LLM_API_KEY, "
             "LLM_MODEL) as environment variables.\n"
-            "It must match one of pricing-service's HARBOR_MCP_API_KEYS."
+            "Create one under \"API keys\" in the borrower app after signing in. It is shown once."
         )
 
     prompt = " ".join(sys.argv[1:]).strip() or DEFAULT_PROMPT

@@ -56,8 +56,8 @@ cd harbor-loan-quote
 
 ```bash
 cp .env.prod.example .env.prod
-# Generate the RS256 keypair + HMAC secrets per the comments at the top of the file,
-# and set HARBOR_MCP_API_KEYS to a fresh key:  openssl rand -hex 24
+# Generate the RS256 keypair + HMAC secrets per the comments at the top of the file.
+# There is no MCP key to set: keys are created per account in the app.
 nano .env.prod            # fill in every CHANGE_ME
 ```
 
@@ -169,8 +169,8 @@ Cloudflare Access application over the apex `oraroute.com` — one change, no re
 
 - **No inbound ports needed.** The tunnel is outbound, so the OCI security list can
   stay at its default (only SSH/22). Don't open 80/443 — you don't need to.
-- **Rotate the MCP key** by adding a second value to `HARBOR_MCP_API_KEYS`
-  (comma-separated), redeploying, moving clients over, then removing the old one.
+- **Rotate an MCP key** from the account page: create a new key, move the agent to
+  it, then revoke the old one. No redeploy is needed.
 - **ARM shapes are ARM64** — every image here is multi-arch (mysql, redis,
   redpanda, nginx, cloudflared, otel-lgtm, and the Temurin JRE base), so builds work
   natively on Ampere.

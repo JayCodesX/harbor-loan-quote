@@ -255,12 +255,13 @@ The SQS adapter and LocalStack container exist behind the `integration` profile.
 
 - **Tools:** `getRateQuote`, `listLoanPrograms`, `getLoanProgramDetails`
 - **Transport:** SSE over Spring MVC (`GET /sse`, `POST /mcp/message`)
-- **Security ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md)):** a scoped filter on `/sse` + `/mcp/**` enforces API-key auth (`X-API-Key`) then per-key Bucket4j rate limiting, before any request reaches the DB or cache
+- **Security ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md), [ADR-0059](./docs/adr/phase-4-ai-integration/0059-user-api-keys-for-the-agent-boundary.md)):** a scoped filter on `/sse` + `/mcp/**` checks every request for an account holder's API key, then its scope, then a per-key Bucket4j rate limit, before the pricing engine is reached
+- **API keys:** a signed-in user creates, lists and revokes their own keys under "API keys" in the borrower app. A key is shown once and stored as a SHA-256 hash. It carries scopes, an optional expiry and its own rate limit, and is accepted as `X-API-Key` or as `Authorization: Bearer`. Revoking works on the agent's next message. There is no shared key and no key in configuration. Created, revoked, refused and rate-limited events are recorded by key id
 - **Results:** `getRateQuote` returns the same options the web app shows: one per product the scenario qualifies for, each with its investor, rate, payment, cash to close, markup, pros and cons, plus the suggested option and its reason. Products that were not offered come back with the reason. `listLoanPrograms` returns one entry per investor and term.
 - **Input checks:** `getRateQuote` applies the same rules as the public quote API (positive price, down payment below the price, 5-digit ZIP, term of 1 to 40 years) and also requires an active loan program offered at the requested term. A bad call returns a tool error that lists every problem, so an agent never receives a quote for an invalid request.
 - **Agent guidance:** when a session opens, the server tells the agent to take every rate, limit and eligibility answer from `getRateQuote` and never from general knowledge. The two catalog tools say they carry no eligibility limits. This matters: run with a real model, an earlier version answered a jumbo question from memory with a loan limit that is not this catalog's.
 - **Agent and web agree:** an integration test prices seven scenarios through the web path and through a real MCP session and requires every figure, id, pro, con and refusal reason to match.
-- **Config:** `HARBOR_MCP_ENABLED`, `HARBOR_MCP_API_KEYS`, `HARBOR_MCP_RPM`
+- **Config:** `HARBOR_MCP_ENABLED` (on unless set to `false`), `HARBOR_MCP_RPM` (default per-key limit)
 - **Reach:** pricing-service listens on the Docker network only. To call the tools from the host, publish port 8084 yourself or run pricing-service with `mvn spring-boot:run`, as the client demo does. In the tunnel deployment only `/sse` and `/mcp/**` are routed to pricing-service; its `/internal/**` and `/actuator/**` paths are not public.
 
 A **provider-agnostic client demo** ([`mcp-client-demo/`](./mcp-client-demo), [ADR-0054](./docs/adr/phase-4-ai-integration/0054-mcp-client-agent-demo.md)) lets any OpenAI-compatible model (Ollama, OpenAI, Groq, …) discover the tools and call them to answer a natural-language mortgage question:
@@ -305,6 +306,8 @@ Required OIDC settings:
 - **A quote** can be read, and refined into a lead, only by its owner: the account it is attached to, or the browser session that created it while it has no account yet. Refining never moves a quote to another session or account. Anyone else gets the same answer as for a quote that does not exist.
 - **Borrower records and saved loans** are staff data. Every `/borrowers` endpoint and `POST /loans`, `GET /loans/{id}` and `GET /loans/{id}/amortization` need an admin token. The two calculators stay public.
 - **Admin endpoints** need the admin role.
+- **API keys** belong to the account that created them. A signed-in user can list and revoke only their own, and the account is taken from their token, never from the request. Only an admin account can put the staff scope on a key.
+- **The MCP tools** need one of those keys with the `pricing:read` scope on every request.
 
 ### Seeded accounts
 The admin and user accounts used for local development are created only when `APP_SEED_ENABLED=true`, and `docker-compose.prod.yml` sets it to `false`. They have no built-in password. Earlier versions created them with one fixed password that is in this repository's history; on every start the api now checks for that password on those two accounts and, if it finds it, replaces it with a random one so it cannot be used.
@@ -333,6 +336,7 @@ It focuses on:
 - guided public quote request
 - borrower quote refinement after sign-in
 - my quotes history
+- API keys for connecting an AI agent
 - public calculators
 - lender and agent match directory
 
@@ -693,6 +697,11 @@ nginx/default.tunnel.conf # TLS-free routing for the tunnel deploy
 ### Borrower quote history
 - `GET /api/borrower/quotes`
 
+### API keys (signed-in user, own keys only)
+- `GET /api/account/api-keys`
+- `POST /api/account/api-keys`
+- `DELETE /api/account/api-keys/{id}`
+
 ### Directory
 - `GET /api/directory/locations`
 - `GET /api/directory/agents`
@@ -714,7 +723,7 @@ nginx/default.tunnel.conf # TLS-free routing for the tunnel deploy
 - `GET /api/metrics/admin/summary`
 - `POST /api/metrics/quotes/sessions/authenticated`
 
-### MCP (agent-facing, on pricing-service, requires `X-API-Key`)
+### MCP (agent-facing, on pricing-service, requires an account holder's API key)
 - `GET /sse`: open the MCP session (SSE)
 - `POST /mcp/message`: JSON-RPC channel (`tools/list`, `tools/call`)
 

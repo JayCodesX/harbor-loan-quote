@@ -29,7 +29,6 @@ services:
     restart: unless-stopped
     environment:
       HARBOR_MCP_ENABLED: "true"
-      HARBOR_MCP_API_KEYS: ${HARBOR_MCP_API_KEYS}
       HARBOR_MCP_RPM: ${HARBOR_MCP_RPM:-60}
       APP_KAFKA_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: redpanda:29092

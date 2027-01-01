@@ -28,15 +28,18 @@ here with no client change.
 
 ## Prerequisites
 
-1. **pricing-service running with the MCP gateway on**, reachable at
-   `MCP_BASE_URL` (default `http://localhost:8084`):
+1. **pricing-service running**, reachable at `MCP_BASE_URL` (default
+   `http://localhost:8084`). The MCP gateway is on by default:
    ```bash
    cd pricing-service
-   HARBOR_MCP_ENABLED=true HARBOR_MCP_API_KEYS=test-key-123 HARBOR_MCP_RPM=1000 \
+   HARBOR_MCP_RPM=1000 \
      DB_URL='jdbc:mysql://localhost:3307/mortgage_pricing?...' \
      mvn spring-boot:run
    ```
    (needs MySQL + Redis from `docker compose up -d mysql redis`.)
+
+   **An API key of your own.** Sign in to the borrower app, open "API keys",
+   create a key and copy it. It is shown once. Put it in `MCP_API_KEY`.
 
 2. **A tool-capable LLM behind an OpenAI-compatible endpoint.** Any provider works
    (see the table below); the default is local Ollama. Options:
@@ -61,7 +64,7 @@ cp .env.example .env    # then edit .env  (.env is gitignored)
 | Var | Default | Meaning |
 |---|---|---|
 | `MCP_BASE_URL` | `http://localhost:8084` | pricing-service base URL (its public URL when deployed) |
-| `MCP_API_KEY` | **required** | `X-API-Key` for the MCP gateway (ADR-0053); must match a `HARBOR_MCP_API_KEYS` value. No default — it's a credential. |
+| `MCP_API_KEY` | **required** | Your own API key, created under "API keys" in the borrower app (ADR-0059). Sent as `X-API-Key`. No default: it is a credential. |
 | `LLM_BASE_URL` | `http://localhost:11434/v1` | OpenAI-compatible base URL for the LLM provider |
 | `LLM_API_KEY` | `ollama` | bearer key for the provider (any value for local Ollama; a real key elsewhere) |
 | `LLM_MODEL` | `gpt-oss:120b-cloud` | model name (must support tool calling) |
