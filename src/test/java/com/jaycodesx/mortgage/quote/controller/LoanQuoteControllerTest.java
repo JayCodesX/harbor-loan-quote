@@ -18,6 +18,9 @@ import java.math.BigDecimal;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -65,11 +68,57 @@ class LoanQuoteControllerTest {
                 "PRIMARY_RESIDENCE", 30, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
                 "Market Estimate", "next", null, null, null
         );
-        when(loanQuoteService.getQuote(1L)).thenReturn(Optional.of(responseDto));
-        when(loanQuoteService.getQuote(2L)).thenReturn(Optional.empty());
+        when(loanQuoteService.getQuoteForOwner(1L, "session-1", null)).thenReturn(Optional.of(responseDto));
+        when(loanQuoteService.getQuoteForOwner(2L, "session-1", null)).thenReturn(Optional.empty());
 
-        assertThat(loanQuoteController.getQuote(1L).block().getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(loanQuoteController.getQuote(2L).block().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(loanQuoteController.getQuote(1L, "session-1", null).block().getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(loanQuoteController.getQuote(2L, "session-1", null).block().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void getQuoteIsNotFoundForACallerWhoDoesNotOwnIt() {
+        when(loanQuoteService.getQuoteForOwner(1L, "someone-else", null)).thenReturn(Optional.empty());
+        when(loanQuoteService.getQuoteForOwner(1L, null, null)).thenReturn(Optional.empty());
+
+        assertThat(loanQuoteController.getQuote(1L, "someone-else", null).block().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(loanQuoteController.getQuote(1L, null, null).block().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        verify(loanQuoteService, never()).getQuote(1L);
+    }
+
+    @Test
+    void getQuoteChecksTheSignedInUserWhenATokenIsSent() {
+        LoanQuoteResponseDto responseDto = ownedQuote();
+        doThrow(new IllegalArgumentException("Admin role required")).when(userTokenAuthorizationService).requireAdminUser("Bearer user");
+        when(userTokenAuthorizationService.extractSubject("Bearer user")).thenReturn("owner@example.com");
+        when(loanQuoteService.getQuoteForOwner(1L, null, "owner@example.com")).thenReturn(Optional.of(responseDto));
+
+        assertThat(loanQuoteController.getQuote(1L, null, "Bearer user").block().getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void getQuoteLetsAnAdminReadAnyQuote() {
+        when(loanQuoteService.getQuote(1L)).thenReturn(Optional.of(ownedQuote()));
+
+        assertThat(loanQuoteController.getQuote(1L, null, "Bearer admin").block().getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(userTokenAuthorizationService).requireAdminUser("Bearer admin");
+    }
+
+    @Test
+    void getQuoteTreatsABadTokenAsNoToken() {
+        doThrow(new IllegalArgumentException("Invalid or expired user token")).when(userTokenAuthorizationService).requireAdminUser("Bearer bad");
+        when(userTokenAuthorizationService.extractSubject("Bearer bad")).thenThrow(new IllegalArgumentException("Invalid or expired user token"));
+        when(loanQuoteService.getQuoteForOwner(1L, "session-1", null)).thenReturn(Optional.of(ownedQuote()));
+
+        assertThat(loanQuoteController.getQuote(1L, "session-1", "Bearer bad").block().getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    private static LoanQuoteResponseDto ownedQuote() {
+        return new LoanQuoteResponseDto(
+                1L, "owner@example.com", "session-1", "COMPLETED", false, "PUBLIC", "ESTIMATED", false, false,
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, "60614", "CONVENTIONAL",
+                "PRIMARY_RESIDENCE", 30, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
+                "Market Estimate", "next", null, null, null
+        );
     }
 
     @Test
@@ -102,9 +151,10 @@ class LoanQuoteControllerTest {
                 "PRIMARY_RESIDENCE", 30, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
                 "Market Estimate", "next", null, null, null
         );
-        when(loanQuoteService.getQuote(1L)).thenReturn(Optional.of(responseDto), Optional.of(responseDto));
+        when(loanQuoteService.getQuoteForOwner(1L, "session-1", null)).thenReturn(Optional.of(responseDto), Optional.of(responseDto));
 
-        ServerSentEvent<LoanQuoteResponseDto> event = loanQuoteController.streamQuote(1L).blockFirst();
+        // The session arrives as a query parameter here, the way a browser EventSource sends it.
+        ServerSentEvent<LoanQuoteResponseDto> event = loanQuoteController.streamQuote(1L, null, "session-1", null).blockFirst();
 
         assertThat(event).isNotNull();
         assertThat(event.event()).isEqualTo("quote-update");

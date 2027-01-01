@@ -121,6 +121,28 @@ public class LoanQuoteService {
                 ));
     }
 
+    /**
+     * Returns the quote only to its owner: the browser session that created it, or
+     * the signed-in user it has been attached to. Quote ids are sequential, so
+     * without this check anyone could read another borrower's quote by counting.
+     * A caller who is not the owner gets the same empty result as a missing quote.
+     */
+    public Optional<LoanQuoteResponseDto> getQuoteForOwner(Long id, String sessionId, String userId) {
+        return loanQuoteRepository.findById(id)
+                .filter(quote -> matches(sessionId, quote.getSessionId()) || matches(userId, quote.getUserId()))
+                .map(quote -> toResponse(
+                        quote,
+                        borrowerQuoteProfileRepository.findByLoanQuoteId(id),
+                        mortgageLeadRepository.findByLoanQuoteId(id),
+                        false,
+                        quote.getSessionId()
+                ));
+    }
+
+    private static boolean matches(String presented, String stored) {
+        return presented != null && !presented.isBlank() && presented.equals(stored);
+    }
+
     public LoanQuoteResponseDto refineQuote(Long id, QuoteRefinementRequestDto request) {
         return refineQuote(id, null, request);
     }

@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -49,18 +50,32 @@ public class LoanQuoteController {
     }
 
     @GetMapping("/{id}")
-    public Mono<ResponseEntity<LoanQuoteResponseDto>> getQuote(@PathVariable Long id) {
+    public Mono<ResponseEntity<LoanQuoteResponseDto>> getQuote(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
         return Mono.just(
-                loanQuoteService.getQuote(id)
+                findQuoteVisibleTo(id, sessionId, authorizationHeader)
                         .map(ResponseEntity::ok)
                         .orElseGet(() -> ResponseEntity.notFound().build())
         );
     }
 
+    /**
+     * A browser EventSource cannot set request headers, so the session may also
+     * arrive as a {@code sessionId} query parameter. The header wins when both are sent.
+     */
     @GetMapping(path = "/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public Flux<ServerSentEvent<LoanQuoteResponseDto>> streamQuote(@PathVariable Long id) {
+    public Flux<ServerSentEvent<LoanQuoteResponseDto>> streamQuote(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionHeader,
+            @RequestParam(value = "sessionId", required = false) String sessionParam,
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader
+    ) {
+        String sessionId = sessionHeader != null ? sessionHeader : sessionParam;
         return Flux.interval(Duration.ZERO, Duration.ofSeconds(2))
-                .map(tick -> loanQuoteService.getQuote(id))
+                .map(tick -> findQuoteVisibleTo(id, sessionId, authorizationHeader))
                 .takeUntil(optionalQuote -> optionalQuote
                         .map(quote -> !"QUEUED".equalsIgnoreCase(quote.processingStatus())
                                 && !"PROCESSING".equalsIgnoreCase(quote.processingStatus())
@@ -73,6 +88,30 @@ public class LoanQuoteController {
                         .id(String.valueOf(quote.id()))
                         .data(quote)
                         .build());
+    }
+
+    /**
+     * A quote is visible to the session that created it, the signed-in user it is
+     * attached to, or an admin. Anyone else gets "not found", the same answer as
+     * for a quote that does not exist. A bad or expired token is treated as no
+     * token, so the session check still applies.
+     */
+    private Optional<LoanQuoteResponseDto> findQuoteVisibleTo(Long id, String sessionId, String authorizationHeader) {
+        String userId = null;
+        if (authorizationHeader != null) {
+            try {
+                userTokenAuthorizationService.requireAdminUser(authorizationHeader);
+                return loanQuoteService.getQuote(id);
+            } catch (IllegalArgumentException notAdmin) {
+                // Not an admin: fall through to the owner check.
+            }
+            try {
+                userId = userTokenAuthorizationService.extractSubject(authorizationHeader);
+            } catch (IllegalArgumentException invalidToken) {
+                userId = null;
+            }
+        }
+        return loanQuoteService.getQuoteForOwner(id, sessionId, userId);
     }
 
     @PostMapping("/{id}/refine")
