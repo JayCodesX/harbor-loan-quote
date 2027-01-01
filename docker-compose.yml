@@ -113,6 +113,10 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      # Send traces to the otel-lgtm container in this stack (ADR-0030). Without
+      # this the exporter targets localhost inside the container and logs an
+      # error every few seconds.
+      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://otel-lgtm:4318/v1/traces}
     depends_on:
       mysql:
         condition: service_healthy
@@ -157,6 +161,7 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       APP_RABBITMQ_CONSUMER_ENABLED: true
       APP_SERVICE_TOKEN_PUBLIC_KEY: ${APP_SERVICE_TOKEN_PUBLIC_KEY}
+      OTLP_TRACING_ENDPOINT: ${OTLP_TRACING_ENDPOINT:-http://otel-lgtm:4318/v1/traces}
     depends_on:
       redis:
         condition: service_healthy
