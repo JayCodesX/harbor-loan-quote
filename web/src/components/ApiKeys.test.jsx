@@ -143,6 +143,38 @@ describe('API keys', () => {
       await waitFor(() => expect(screen.getByText('You have no API keys yet.')).toBeInTheDocument())
     })
 
+    it('stays on API keys when sign-in finishes its background calls after the user opened it', async () => {
+      // Sign-in saves the session first and then makes a few more calls before it picks a
+      // screen. A user who opens API keys in that gap must not be sent back to the home screen.
+      let finishAttach
+      const attach = new Promise((resolve) => {
+        finishAttach = () => resolve([204, null])
+      })
+      const fetchMock = mockFetch({
+        'POST /auth/login': [200, { accessToken: 'token-123', tokenType: 'Bearer', email: 'borrower@example.com', role: 'BORROWER' }],
+        'POST /attach-session': () => attach,
+        'GET /account/api-keys': [200, []],
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      render(<App />)
+
+      fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }))
+      fireEvent.change(screen.getAllByPlaceholderText('Email')[0], { target: { name: 'email', value: 'borrower@example.com' } })
+      fireEvent.change(screen.getAllByPlaceholderText('Password')[0], { target: { name: 'password', value: 'a-password-123' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+      const apiKeysItem = await screen.findByRole('button', { name: 'API keys' })
+      await waitFor(() => expect(callsTo(fetchMock, 'POST', '/attach-session')).toHaveLength(1))
+      fireEvent.click(apiKeysItem)
+      await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'API keys' })).toBeInTheDocument())
+
+      finishAttach()
+      await waitFor(() => expect(callsTo(fetchMock, 'GET', '/borrower/quotes').length).toBeGreaterThan(0))
+      await new Promise((resolve) => setTimeout(resolve, 50))
+
+      expect(screen.getByRole('heading', { level: 1, name: 'API keys' })).toBeInTheDocument()
+    })
+
     it('shows sign in, not the view, when a signed-out visitor follows a direct link', () => {
       const fetchMock = mockFetch({ 'GET /account/api-keys': [200, [apiKey()]] })
       vi.stubGlobal('fetch', fetchMock)

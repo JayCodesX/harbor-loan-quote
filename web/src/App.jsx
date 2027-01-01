@@ -659,7 +659,10 @@ const saveAuthState = (nextAuthState) => {
       await captureAuthConsents(result.accessToken, 'borrower_auth_signin')
       await attachSessionQuotes(result.accessToken)
       const hydrated = await hydrateBorrowerContext(result.accessToken)
-      setActiveView((quoteResult || hydrated?.currentQuote) ? 'quote-refine' : 'home')
+      // The calls above take a moment. If the user has already opened another screen, leave
+      // them there: only move on from the sign-in screen itself.
+      const nextView = (quoteResult || hydrated?.currentQuote) ? 'quote-refine' : 'home'
+      setActiveView((current) => (current === 'auth' ? nextView : current))
     }
   }
 
@@ -678,7 +681,10 @@ const saveAuthState = (nextAuthState) => {
       await captureAuthConsents(result.accessToken, 'borrower_auth_register')
       await attachSessionQuotes(result.accessToken)
       const hydrated = await hydrateBorrowerContext(result.accessToken)
-      setActiveView((quoteResult || hydrated?.currentQuote) ? 'quote-refine' : 'home')
+      // The calls above take a moment. If the user has already opened another screen, leave
+      // them there: only move on from the sign-in screen itself.
+      const nextView = (quoteResult || hydrated?.currentQuote) ? 'quote-refine' : 'home'
+      setActiveView((current) => (current === 'auth' ? nextView : current))
     }
   }
 

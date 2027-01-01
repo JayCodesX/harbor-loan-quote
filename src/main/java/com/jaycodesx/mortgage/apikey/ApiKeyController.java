@@ -19,6 +19,7 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -85,7 +86,7 @@ public class ApiKeyController {
                     return refused(HttpStatus.BAD_REQUEST,
                             "expiresInDays must be between 1 and " + MAX_EXPIRY_DAYS);
                 }
-                expiresAt = LocalDateTime.now(clock).plusDays(request.expiresInDays());
+                expiresAt = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS).plusDays(request.expiresInDays());
             }
             String name = request.name() == null ? "" : request.name();
             LocalDateTime expiry = expiresAt;
