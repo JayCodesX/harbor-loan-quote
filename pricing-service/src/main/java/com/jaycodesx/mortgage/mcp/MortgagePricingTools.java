@@ -143,7 +143,10 @@ public class MortgagePricingTools {
             code, the term in years, the investor, the display name, and the product's
             fallback base rate. Call this first when you need to know which programs and
             terms are available before quoting, or when a user asks what loan options
-            exist.""")
+            exist. These entries do not include eligibility limits such as loan size,
+            down payment or credit score. To find out whether a scenario qualifies,
+            call getRateQuote, which gives the reason for each product that does not
+            fit.""")
     public List<LoanProgramSummary> listLoanPrograms() {
         Map<String, String> investorNames = investorNames();
         return productRepository.findByActiveTrueOrderByProgramCodeAscTermYearsAscInvestorCodeAsc().stream()
@@ -166,7 +169,10 @@ public class MortgagePricingTools {
             CONVENTIONAL, FHA, or VA): one entry per investor and term, each with the
             program code, term, investor, display name, and fallback base rate. Returns
             an empty list if no active product has that code. Use listLoanPrograms first
-            if you do not know the exact code.""")
+            if you do not know the exact code. These entries do not include eligibility
+            limits such as loan size, down payment or credit score. To find out whether
+            a scenario qualifies, call getRateQuote, which gives the reason for each
+            product that does not fit.""")
     public List<LoanProgramSummary> getLoanProgramDetails(
             @ToolParam(description = "The loan program code, e.g. CONVENTIONAL, FHA, or VA")
             String programCode

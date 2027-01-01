@@ -10,6 +10,7 @@ import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.InitializeResult;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import org.junit.jupiter.api.AfterEach;
@@ -84,6 +85,7 @@ class McpQuoteMatchesWebQuoteIntegrationTest {
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient http = HttpClient.newHttpClient();
     private McpSyncClient agent;
+    private InitializeResult session;
 
     @BeforeEach
     void openAgentSession() {
@@ -92,7 +94,7 @@ class McpQuoteMatchesWebQuoteIntegrationTest {
                         .build())
                 .requestTimeout(Duration.ofSeconds(20))
                 .build();
-        agent.initialize();
+        session = agent.initialize();
     }
 
     @AfterEach
@@ -161,6 +163,29 @@ class McpQuoteMatchesWebQuoteIntegrationTest {
     void theAgentSeesTheThreePricingTools() {
         assertThat(agent.listTools().tools()).extracting(Tool::name)
                 .containsExactlyInAnyOrder("getRateQuote", "listLoanPrograms", "getLoanProgramDetails");
+    }
+
+    /**
+     * A model that is not told otherwise will answer an eligibility question from what it
+     * already knows about mortgages, which is not what this catalog says. The server's
+     * instructions, sent to every agent when the session opens, say to price with the tools.
+     */
+    @Test
+    void theServerTellsEveryAgentToAnswerFromTheToolsAndNotFromMemory() {
+        assertThat(session.instructions().replaceAll("\\s+", " "))
+                .contains("getRateQuote")
+                .containsIgnoringCase("general knowledge");
+    }
+
+    /** The two catalog tools do not carry eligibility limits, and they say where to get them. */
+    @Test
+    void theCatalogToolsSendAnAgentToGetRateQuoteForEligibility() {
+        assertThat(agent.listTools().tools())
+                .filteredOn(tool -> !tool.name().equals("getRateQuote"))
+                .hasSize(2)
+                .allSatisfy(tool -> assertThat(tool.description().replaceAll("\\s+", " ")).as(tool.name())
+                        .contains("do not include eligibility limits")
+                        .contains("getRateQuote"));
     }
 
     @Test

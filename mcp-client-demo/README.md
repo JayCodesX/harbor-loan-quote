@@ -19,7 +19,7 @@ answer a natural-language question — the agent reasons, the engine prices.
           │                                   │
           │◄──────── real numbers ────────────┘
           ▼
-   Ollama model ──(4) final answer from real data (no hallucinated rates)
+   Ollama model ──(4) final answer built from the engine's numbers
 ```
 
 The model's knowledge of *what it can do* comes entirely from MCP discovery, not
