@@ -250,6 +250,11 @@ const saveAuthState = (nextAuthState) => {
         return null
       }
 
+      if (response.status === 429) {
+        // The edge answers a rate limit with an HTML page, which is no use to show.
+        throw new Error('Too many requests. Wait a moment and try again.')
+      }
+
       if (!response.ok) {
         const errorBody = await response.text()
         throw new Error(readApiErrorMessage(errorBody) || 'Unable to complete this request.')

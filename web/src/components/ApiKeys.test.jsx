@@ -436,6 +436,22 @@ describe('API keys', () => {
       expect(screen.getAllByTestId(/^api-key-row-/)).toHaveLength(1)
     })
 
+    it('shows a plain sentence, not the edge\'s HTML page, when the request is rate limited', async () => {
+      signIn()
+      vi.stubGlobal('fetch', mockFetch({
+        'GET /account/api-keys': [200, []],
+        'POST /account/api-keys': [429, '<html><head><title>429 Too Many Requests</title></head><body>nginx</body></html>'],
+      }))
+      await openApiKeys()
+
+      fillCreateForm('My laptop')
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Too many requests. Wait a moment and try again.')
+      expect(alert).not.toHaveTextContent('nginx')
+      expect(screen.queryByTestId('new-api-key')).not.toBeInTheDocument()
+    })
+
     it('writes nothing containing the key to storage, the URL or the console', async () => {
       signIn()
       const sessionSetItem = vi.spyOn(Storage.prototype, 'setItem')
