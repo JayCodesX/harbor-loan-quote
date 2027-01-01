@@ -2,6 +2,7 @@ package com.jaycodesx.mortgage.mcp;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jaycodesx.mortgage.infrastructure.metrics.QuoteMetricsService;
 import com.jaycodesx.mortgage.infrastructure.security.OutboundServiceTokenService;
 import com.jaycodesx.mortgage.infrastructure.security.ServiceTokenValidator;
 import com.jaycodesx.mortgage.pricing.service.PricingCacheService;
@@ -51,7 +52,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       through the API-key gateway.</li>
  * </ul>
  * Every figure, id, pro, con and reason the agent receives must equal what the web path returned
- * for the same scenario. The Redis cache is mocked, so each call runs the pricing engine.
+ * for the same scenario. The Redis cache and the Redis-backed metrics are mocked, so each call
+ * runs the pricing engine and nothing needs a Redis server.
  */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -59,6 +61,9 @@ import static org.assertj.core.api.Assertions.assertThat;
                 "app.kafka.enabled=false",
                 "app.transport.type=noop",
                 "app.rabbitmq.consumer.enabled=false",
+                // No Redis in this test. A closed port makes a stray Redis call fail here the same
+                // way it fails in CI, instead of quietly reaching whatever listens on 6379.
+                "spring.data.redis.port=1",
                 "harbor.mcp.enabled=true",
                 "harbor.mcp.api-keys=" + McpQuoteMatchesWebQuoteIntegrationTest.API_KEY
         })
@@ -78,6 +83,8 @@ class McpQuoteMatchesWebQuoteIntegrationTest {
     OutboundServiceTokenService outboundServiceTokenService;
     @MockitoBean
     PricingCacheService pricingCacheService;
+    @MockitoBean
+    QuoteMetricsService quoteMetricsService;
 
     @LocalServerPort
     int port;
