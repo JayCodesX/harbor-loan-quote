@@ -1,0 +1,18 @@
+# Example data. Investor names are for illustration only. All rates, prices and eligibility rules are invented and are not these companies' actual terms.
+# Sample rate sheet for Ginnie Mae (investor code GINNIE_MAE). It lists only the products Ginnie Mae buys.
+# Columns: productTermId,rate,price
+# rate is a percent. price is in points: positive buys the rate down, negative is a lender credit, 0.0000 is par.
+FHA_30,5.7500,1.6250
+FHA_30,5.8750,1.0000
+FHA_30,6.0000,0.5000
+FHA_30,6.1250,0.0000
+FHA_30,6.2500,-0.3750
+FHA_30,6.3750,-0.7500
+FHA_30,6.5000,-1.0000
+VA_30,5.6250,1.6250
+VA_30,5.7500,1.0000
+VA_30,5.8750,0.5000
+VA_30,6.0000,0.0000
+VA_30,6.1250,-0.3750
+VA_30,6.2500,-0.7500
+VA_30,6.3750,-1.0000

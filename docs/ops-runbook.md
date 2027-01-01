@@ -18,7 +18,7 @@ Brings up: `rabbitmq`, `mysql`, `redis`, `api`, `pricing-service`, `notification
 
 | Capability | Flags |
 |---|---|
-| MCP server (agent tools) | `HARBOR_MCP_ENABLED=true`, `HARBOR_MCP_API_KEYS=<key>`, `HARBOR_MCP_RPM=60` on pricing-service |
+| MCP server (agent tools) | On by default (`HARBOR_MCP_ENABLED`, `HARBOR_MCP_RPM=60` on pricing-service). Keys are not configured: a signed-in user creates and revokes their own under "API keys" in the borrower app |
 | Kafka event stream | `APP_KAFKA_ENABLED=true`, `KAFKA_BOOTSTRAP_SERVERS=localhost:9092` on pricing + notification; run `docker compose up -d redpanda` |
 | Tracing → Grafana | `docker compose up -d otel-lgtm`; services default `OTLP_TRACING_ENDPOINT=http://localhost:4318/v1/traces` |
 

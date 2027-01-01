@@ -92,6 +92,19 @@ DEFAULT_PROMPT = (
 )
 
 
+# Sent as the system message. A model left to itself will answer some questions from what it
+# already knows about mortgages (real-world loan limits, typical rates), and those are not
+# Harbor's figures. The server's own instructions, when it sends any, are added after this.
+SYSTEM_PROMPT = (
+    "You answer mortgage questions using the pricing tools you have been given. Every rate, "
+    "payment, loan limit and eligibility rule in your answer must come from a tool result in "
+    "this conversation. Do not use figures or rules from general knowledge. To find out "
+    "whether a scenario qualifies or what it costs, call getRateQuote and report what it "
+    "returns, including the reason when a product is not offered. If a tool returns an "
+    "error, correct the request or tell the user what the tool said."
+)
+
+
 class McpSseClient:
     """
     A minimal MCP client over the SSE transport.
@@ -115,7 +128,7 @@ class McpSseClient:
         threading.Thread(target=self._read_stream, daemon=True).start()
         if not self._ready.wait(timeout):
             raise RuntimeError("MCP: never received the SSE 'endpoint' event "
-                               "(is pricing-service up with HARBOR_MCP_ENABLED=true?)")
+                               "(is pricing-service up, and is MCP_API_KEY a key that has not been revoked?)")
 
     def _read_stream(self):
         req = urllib.request.Request(
@@ -168,12 +181,14 @@ class McpSseClient:
         self._post({"jsonrpc": "2.0", "method": method, "params": params or {}})
 
     def initialize(self):
-        self.request("initialize", {
+        """Open the session. Returns the server's instructions for agents, or '' if it sent none."""
+        result = self.request("initialize", {
             "protocolVersion": "2024-11-05",
             "capabilities": {},
             "clientInfo": {"name": "harbor-agent-demo", "version": "1.0"},
-        })
+        }).get("result") or {}
         self.notify("notifications/initialized")
+        return result.get("instructions") or ""
 
     def list_tools(self):
         return self.request("tools/list")["result"]["tools"]
@@ -227,7 +242,7 @@ def main():
             "  Local: copy .env.example to .env and fill it in.\n"
             "  Deploy: set MCP_API_KEY (and MCP_BASE_URL, LLM_BASE_URL, LLM_API_KEY, "
             "LLM_MODEL) as environment variables.\n"
-            "It must match one of pricing-service's HARBOR_MCP_API_KEYS."
+            "Create one under \"API keys\" in the borrower app after signing in. It is shown once."
         )
 
     prompt = " ".join(sys.argv[1:]).strip() or DEFAULT_PROMPT
@@ -236,12 +251,13 @@ def main():
 
     mcp = McpSseClient(MCP_BASE, MCP_KEY)
     mcp.connect()
-    mcp.initialize()
+    server_instructions = mcp.initialize()
     tools = mcp.list_tools()
     print(f"[MCP] discovered tools: {[t['name'] for t in tools]}\n")
 
     openai_tools = mcp_tools_to_openai(tools)
-    messages = [{"role": "user", "content": prompt}]
+    system = SYSTEM_PROMPT + (f"\n\nFrom the server: {server_instructions}" if server_instructions else "")
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
 
     for _turn in range(6):
         message = llm_chat(messages, openai_tools)

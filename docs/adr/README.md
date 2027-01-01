@@ -5,7 +5,7 @@ This project records significant architectural decisions as ADRs. Each ADR captu
 ADRs are grouped by delivery phase:
 
 - **Phase 1 — Foundation:** service boundaries, messaging abstraction, auth, testing
-- **Phase 2 — Pricing Engine:** rate sheets, LLPA pricing, real-time updates, broker selection, Kafka event stream
+- **Phase 2 — Pricing Engine:** rate sheets, LLPA pricing, investors and versioned products, real-time updates, broker selection, Kafka event stream
 - **Phase 3 — Scale & Operations:** observability, deployment (Oracle Cloud + Cloudflare Tunnel), AWS migration path
 - **Phase 4 — AI Agent Integration:** exposing the pricing engine to LLM agents via MCP, securing the agent boundary, the agent client
 
@@ -33,6 +33,8 @@ ADRs are grouped by delivery phase:
 | [0049](./phase-2-pricing-engine/0049-real-time-notification-via-sse.md) | Real-Time Borrower Notification via Server-Sent Events (SSE) | Accepted | 2026-04-01 |
 | [0050](./phase-2-pricing-engine/0050-message-broker-selection.md) | Message Broker Selection — RabbitMQ (Phase 2) and SQS (Phase 3) | Accepted | 2026-04-02 |
 | [0052](./phase-2-pricing-engine/0052-kafka-rate-change-event-stream.md) | Kafka (Redpanda) for the Rate-Change Event Stream, Complementing RabbitMQ | Accepted | 2026-07-09 |
+| [0057](./phase-2-pricing-engine/0057-multi-investor-quote-options.md) | One Quote Option per Investor Product, Priced from That Investor's Rate Sheet | Accepted | 2026-12-31 |
+| [0058](./phase-2-pricing-engine/0058-versioned-product-terms-and-markup.md) | Product Terms and Markup Are Versioned by Effective Time | Accepted | 2026-12-31 |
 
 ## Phase 3 — Scale & Operations
 
@@ -50,6 +52,7 @@ ADRs are grouped by delivery phase:
 | [0051](./phase-4-ai-integration/0051-expose-pricing-via-mcp.md) | Expose the Pricing Engine to AI Agents via a Model Context Protocol (MCP) Server | Accepted | 2026-07-09 |
 | [0053](./phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md) | Secure and Rate-Limit the Agent-Facing MCP Boundary — API Key + Bucket4j | Accepted | 2026-07-09 |
 | [0054](./phase-4-ai-integration/0054-mcp-client-agent-demo.md) | MCP Client Demo — an LLM Agent Calling the Pricing Tools (Ollama) | Accepted | 2026-07-09 |
+| [0059](./phase-4-ai-integration/0059-user-api-keys-for-the-agent-boundary.md) | Each Account Holder Gets Their Own API Keys for the Agent Boundary | Accepted | 2027-01-01 |
 
 ---
 

@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.function.Supplier;
+
 @RestController
 @RequestMapping("/borrowers")
 public class BorrowerController {
@@ -35,31 +37,39 @@ public class BorrowerController {
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
             @Valid @RequestBody BorrowerCreateRequestDto request
     ) {
-        try {
-            userTokenAuthorizationService.requireAuthenticatedUser(authorizationHeader);
-            Borrower createdBorrower = borrowerService.createBorrower(request);
-            return ResponseEntity.status(HttpStatus.CREATED).body(createdBorrower);
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
-        }
+        return staffOnly(authorizationHeader,
+                () -> ResponseEntity.status(HttpStatus.CREATED).body(borrowerService.createBorrower(request)));
     }
 
     @GetMapping
     public ResponseEntity<?> listBorrowers(
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
-        try {
-            userTokenAuthorizationService.requireAuthenticatedUser(authorizationHeader);
-            return ResponseEntity.ok(borrowerService.findAll());
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ex.getMessage());
-        }
+        return staffOnly(authorizationHeader, () -> ResponseEntity.ok(borrowerService.findAll()));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<?> getBorrowerById(@PathVariable Long id) {
-        return borrowerService.findById(id)
+    public ResponseEntity<?> getBorrowerById(
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
+            @PathVariable Long id
+    ) {
+        return staffOnly(authorizationHeader, () -> borrowerService.findById(id)
                 .<ResponseEntity<?>>map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.notFound().build());
+                .orElseGet(() -> ResponseEntity.notFound().build()));
+    }
+
+    /**
+     * Borrower records hold names, emails and credit scores, and their ids are sequential. They
+     * are staff data: every endpoint here needs an admin token. No token or a bad one is 401,
+     * a valid token without the admin role is 403, and the service is not touched in either case.
+     */
+    private ResponseEntity<?> staffOnly(String authorizationHeader, Supplier<ResponseEntity<?>> action) {
+        try {
+            userTokenAuthorizationService.requireAdminUser(authorizationHeader);
+        } catch (IllegalArgumentException ex) {
+            HttpStatus status = "Admin role required".equals(ex.getMessage()) ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED;
+            return ResponseEntity.status(status).body(ex.getMessage());
+        }
+        return action.get();
     }
 }

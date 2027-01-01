@@ -2,6 +2,7 @@ package com.jaycodesx.mortgage.pricing.messaging;
 
 import com.jaycodesx.mortgage.infrastructure.security.OutboundServiceTokenService;
 import com.jaycodesx.mortgage.infrastructure.security.ServiceTokenValidator;
+import com.jaycodesx.mortgage.pricing.dto.RateSheetEntryRequest;
 import com.jaycodesx.mortgage.pricing.model.RateChangeAudit;
 import com.jaycodesx.mortgage.pricing.model.RateSheetPublication;
 import com.jaycodesx.mortgage.pricing.repository.RateChangeAuditRepository;
@@ -19,6 +20,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.redpanda.RedpandaContainer;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -87,7 +89,8 @@ class RateChangeStreamIntegrationTest {
         // Drive the real activation path: RateSheetService -> RateChangeEventPublisher
         // -> KafkaTemplate -> topic -> RateChangeAuditListener -> MySQL.
         RateSheetPublication saved = rateSheetService.publish(
-                "FANNIE_MAE", EFFECTIVE_AT, EXPIRES_AT, "it-happy-path", List.of());
+                "FANNIE_MAE", EFFECTIVE_AT, EXPIRES_AT, "it-happy-path",
+                List.of(new RateSheetEntryRequest("CONVENTIONAL_30", new BigDecimal("6.5000"), new BigDecimal("0.0000"))));
 
         await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
             List<RateChangeAudit> rows = auditRepository.findAll();

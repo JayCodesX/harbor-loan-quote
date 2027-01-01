@@ -7,11 +7,20 @@ import com.jaycodesx.mortgage.pricing.model.RateSheetEntry;
 import com.jaycodesx.mortgage.pricing.model.RateSheetPublication;
 import com.jaycodesx.mortgage.pricing.repository.RateSheetEntryRepository;
 import com.jaycodesx.mortgage.pricing.repository.RateSheetPublicationRepository;
+import com.jaycodesx.mortgage.pricing.model.Investor;
+import com.jaycodesx.mortgage.pricing.model.PricingProduct;
+import com.jaycodesx.mortgage.pricing.repository.InvestorRepository;
+import com.jaycodesx.mortgage.pricing.repository.PricingProductRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.Optional;
 
 /**
@@ -29,17 +38,27 @@ import java.util.Optional;
 @Service
 public class RateSheetService {
 
+    /** Rates are percents. The column holds up to 9.9999. */
+    private static final BigDecimal MIN_RATE = BigDecimal.ONE;
+    private static final BigDecimal MAX_RATE = BigDecimal.TEN;
+
     private final RateSheetPublicationRepository publicationRepository;
     private final RateSheetEntryRepository entryRepository;
     private final PricingCacheService pricingCacheService;
     private final RateSheetActivatedPublisher activatedPublisher;
     private final RateChangeEventPublisher rateChangeEventPublisher;
+    private final InvestorRepository investorRepository;
+    private final PricingProductRepository productRepository;
 
     public RateSheetService(RateSheetPublicationRepository publicationRepository,
                              RateSheetEntryRepository entryRepository,
                              PricingCacheService pricingCacheService,
                              RateSheetActivatedPublisher activatedPublisher,
-                             RateChangeEventPublisher rateChangeEventPublisher) {
+                             RateChangeEventPublisher rateChangeEventPublisher,
+                             InvestorRepository investorRepository,
+                             PricingProductRepository productRepository) {
+        this.investorRepository = investorRepository;
+        this.productRepository = productRepository;
         this.publicationRepository = publicationRepository;
         this.entryRepository = entryRepository;
         this.pricingCacheService = pricingCacheService;
@@ -57,12 +76,19 @@ public class RateSheetService {
      *       referencing the new publication.</li>
      * </ol>
      *
-     * @param investorId  the investor publishing the sheet (e.g., "FANNIE_MAE")
+     * <p>The sheet must belong to a known, active investor and may list only products that
+     * investor buys. A sheet prices its own investor's products and nothing else (ADR-0057), so
+     * a row for any other product could never be used and is rejected as a mistake.
+     *
+     * @param investorId  the code of the investor publishing the sheet (e.g., "FANNIE_MAE")
      * @param effectiveAt the moment from which this sheet's rates are valid
      * @param expiresAt   the moment after which this sheet's rates are no longer valid
      * @param source      a human-readable identifier for this publication
      * @param entries     the rate/price ladder entries for this sheet
      * @return the newly created and persisted {@link RateSheetPublication}
+     * @throws IllegalArgumentException if the investor is unknown or inactive, the window is
+     *                                  not valid, or any row is not usable; the message lists
+     *                                  every problem
      */
     @Transactional
     public RateSheetPublication publish(String investorId,
@@ -70,6 +96,10 @@ public class RateSheetService {
                                          LocalDateTime expiresAt,
                                          String source,
                                          List<RateSheetEntryRequest> entries) {
+        String investorCode = investorId == null ? "" : investorId.trim().toUpperCase();
+        validate(investorCode, effectiveAt, expiresAt, source, entries);
+        investorId = investorCode;
+
         List<RateSheetPublication> active = publicationRepository
                 .findByInvestorIdAndStatusOrderByEffectiveAtDesc(investorId, "ACTIVE");
         active.forEach(s -> s.setStatus("SUPERSEDED"));
@@ -79,7 +109,7 @@ public class RateSheetService {
         RateSheetPublication saved = publicationRepository.save(publication);
 
         List<RateSheetEntry> entryEntities = entries.stream()
-                .map(e -> new RateSheetEntry(saved.getId(), e.productTermId(), e.rate(), e.price()))
+                .map(e -> new RateSheetEntry(saved.getId(), e.productTermId().trim().toUpperCase(), e.rate(), e.price()))
                 .toList();
         entryRepository.saveAll(entryEntities);
 
@@ -97,6 +127,57 @@ public class RateSheetService {
         rateChangeEventPublisher.publish(saved);
 
         return saved;
+    }
+
+    private void validate(String investorCode, LocalDateTime effectiveAt, LocalDateTime expiresAt,
+                          String source, List<RateSheetEntryRequest> entries) {
+        List<String> problems = new ArrayList<>();
+        Optional<Investor> investor = investorRepository.findByCode(investorCode);
+        if (investorCode.isEmpty()) {
+            problems.add("investorId is required");
+        } else if (investor.isEmpty()) {
+            problems.add("investor '" + investorCode + "' is not a known investor");
+        } else if (!investor.get().isActive()) {
+            problems.add("investor '" + investorCode + "' is not active");
+        }
+        if (effectiveAt == null || expiresAt == null) {
+            problems.add("effectiveAt and expiresAt are required");
+        } else if (!expiresAt.isAfter(effectiveAt)) {
+            problems.add("expiresAt must be after effectiveAt");
+        }
+        if (source == null || source.isBlank()) {
+            problems.add("source is required");
+        }
+        if (entries == null || entries.isEmpty()) {
+            problems.add("at least one rate row is required");
+        } else {
+            Set<String> buys = investor.map(found -> productRepository.findByInvestorCodeAndActiveTrue(found.getCode()).stream()
+                            .map(PricingProduct::productTermId)
+                            .collect(Collectors.toCollection(TreeSet::new)))
+                    .orElseGet(TreeSet::new);
+            Set<String> notBought = new TreeSet<>();
+            for (RateSheetEntryRequest entry : entries) {
+                String productTermId = entry.productTermId() == null ? "" : entry.productTermId().trim().toUpperCase();
+                if (productTermId.isEmpty()) {
+                    problems.add("every row needs a productTermId such as CONVENTIONAL_30");
+                } else if (investor.isPresent() && !buys.contains(productTermId)) {
+                    notBought.add(productTermId);
+                }
+                if (entry.rate() == null || entry.rate().compareTo(MIN_RATE) < 0 || entry.rate().compareTo(MAX_RATE) >= 0) {
+                    problems.add("rate " + entry.rate() + " for " + productTermId
+                            + " must be a percent from 1 up to 10, for example 6.5000");
+                }
+                if (entry.price() == null) {
+                    problems.add("every row needs a price in points");
+                }
+            }
+            if (!notBought.isEmpty()) {
+                problems.add(investorCode + " does not buy " + notBought + "; its products are " + buys);
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new IllegalArgumentException("Invalid rate sheet: " + String.join("; ", problems.stream().distinct().toList()));
+        }
     }
 
     /**

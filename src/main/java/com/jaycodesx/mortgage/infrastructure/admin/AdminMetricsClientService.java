@@ -3,7 +3,9 @@ package com.jaycodesx.mortgage.infrastructure.admin;
 import com.jaycodesx.mortgage.infrastructure.security.ServiceTokenService;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.ParameterizedTypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -38,35 +40,28 @@ public class AdminMetricsClientService {
                 "/internal/admin/products", new ParameterizedTypeReference<List<AdminPricingProductResponseDto>>() {});
     }
 
-    public AdminPricingProductResponseDto createProduct(AdminPricingProductRequestDto request) {
-        return RestClient.builder().baseUrl(properties.pricingBaseUrl()).build()
-                .post()
-                .uri("/internal/admin/products")
-                .header(HttpHeaders.AUTHORIZATION, bearer(properties.pricingAudience(), properties.pricingScope()))
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
-                .retrieve()
-                .body(AdminPricingProductResponseDto.class);
-    }
-
-    public AdminPricingProductResponseDto updateProduct(Long id, AdminPricingProductRequestDto request) {
-        return RestClient.builder().baseUrl(properties.pricingBaseUrl()).build()
-                .put()
-                .uri("/internal/admin/products/{id}", id)
-                .header(HttpHeaders.AUTHORIZATION, bearer(properties.pricingAudience(), properties.pricingScope()))
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
-                .retrieve()
-                .body(AdminPricingProductResponseDto.class);
-    }
-
-    public void deleteProduct(Long id) {
-        RestClient.builder().baseUrl(properties.pricingBaseUrl()).build()
-                .delete()
-                .uri("/internal/admin/products/{id}", id)
-                .header(HttpHeaders.AUTHORIZATION, bearer(properties.pricingAudience(), properties.pricingScope()))
-                .retrieve()
-                .toBodilessEntity();
+    /**
+     * Forwards one admin request to pricing-service's catalog endpoints and returns its answer.
+     *
+     * <p>The investor, product, terms version and markup version shapes belong to
+     * pricing-service, and so does their validation. harbor-api adds the admin check (in the
+     * controller) and the service token (here) and otherwise stays out of the way, so a field
+     * added to a terms version needs no change in this service.
+     *
+     * @param path the path under {@code /internal/admin}, for example {@code /products/7/terms-versions}
+     * @param body the request body, or null for a GET
+     * @throws org.springframework.web.client.RestClientResponseException when pricing-service
+     *         rejects the request; the controller relays its status and message
+     */
+    public JsonNode pricingCatalog(HttpMethod method, String path, JsonNode body) {
+        RestClient.RequestBodySpec request = RestClient.builder().baseUrl(properties.pricingBaseUrl()).build()
+                .method(method)
+                .uri("/internal/admin" + path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(properties.pricingAudience(), properties.pricingScope()));
+        if (body != null) {
+            request.contentType(MediaType.APPLICATION_JSON).body(body);
+        }
+        return request.retrieve().body(JsonNode.class);
     }
 
     public AdminRateSheetPublishResponseDto publishRateSheet(AdminRateSheetPublishRequestDto request) {

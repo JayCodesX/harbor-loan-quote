@@ -48,7 +48,8 @@ class LoanQuoteControllerTest {
                 1L, null, "session-1", "COMPLETED", false, "PUBLIC", "ESTIMATED", false, false,
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, "60614", "CONVENTIONAL",
                 "PRIMARY_RESIDENCE", 30, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
-                "Market Estimate", "next", null, null, null
+                "Market Estimate", "next", null, null, null,
+                java.util.List.of(), null, null, java.util.List.of(), null
         );
         when(loanQuoteService.createPublicQuote("session-1", request)).thenReturn(responseDto);
 
@@ -66,7 +67,8 @@ class LoanQuoteControllerTest {
                 1L, null, "session-1", "COMPLETED", false, "PUBLIC", "ESTIMATED", false, false,
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, "60614", "CONVENTIONAL",
                 "PRIMARY_RESIDENCE", 30, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
-                "Market Estimate", "next", null, null, null
+                "Market Estimate", "next", null, null, null,
+                java.util.List.of(), null, null, java.util.List.of(), null
         );
         when(loanQuoteService.getQuoteForOwner(1L, "session-1", null)).thenReturn(Optional.of(responseDto));
         when(loanQuoteService.getQuoteForOwner(2L, "session-1", null)).thenReturn(Optional.empty());
@@ -117,7 +119,8 @@ class LoanQuoteControllerTest {
                 1L, "owner@example.com", "session-1", "COMPLETED", false, "PUBLIC", "ESTIMATED", false, false,
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, "60614", "CONVENTIONAL",
                 "PRIMARY_RESIDENCE", 30, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
-                "Market Estimate", "next", null, null, null
+                "Market Estimate", "next", null, null, null,
+                java.util.List.of(), null, null, java.util.List.of(), null
         );
     }
 
@@ -133,13 +136,16 @@ class LoanQuoteControllerTest {
                 1L, null, "session-1", "COMPLETED", false, "REFINED", "LEAD_READY", true, true,
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, "60614", "CONVENTIONAL",
                 "PRIMARY_RESIDENCE", 30, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
-                "Prime", "next", null, null, null
+                "Prime", "next", null, null, null,
+                java.util.List.of(), null, null, java.util.List.of(), null
         );
-        when(loanQuoteService.refineQuote(1L, "session-1", request, "unknown", null)).thenReturn(responseDto);
+        // The signed-in caller is passed down so the service can check the quote is theirs.
+        when(userTokenAuthorizationService.extractSubject("Bearer token")).thenReturn("owner@example.com");
+        when(loanQuoteService.refineQuote(1L, "session-1", "owner@example.com", request, "unknown", null)).thenReturn(responseDto);
 
         assertThat(loanQuoteController.refineQuote(1L, "Bearer token", "session-1", null, null, request).block().getStatusCode()).isEqualTo(HttpStatus.OK);
 
-        when(loanQuoteService.refineQuote(2L, "session-1", request, "unknown", null)).thenThrow(new IllegalArgumentException("not found"));
+        when(loanQuoteService.refineQuote(2L, "session-1", "owner@example.com", request, "unknown", null)).thenThrow(new IllegalArgumentException("not found"));
         assertThat(loanQuoteController.refineQuote(2L, "Bearer token", "session-1", null, null, request).block().getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
@@ -149,7 +155,8 @@ class LoanQuoteControllerTest {
                 1L, null, "session-1", "PROCESSING", false, "PUBLIC", "REQUESTED", false, false,
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, "60614", "CONVENTIONAL",
                 "PRIMARY_RESIDENCE", 30, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
-                "Market Estimate", "next", null, null, null
+                "Market Estimate", "next", null, null, null,
+                java.util.List.of(), null, null, java.util.List.of(), null
         );
         when(loanQuoteService.getQuoteForOwner(1L, "session-1", null)).thenReturn(Optional.of(responseDto), Optional.of(responseDto));
 

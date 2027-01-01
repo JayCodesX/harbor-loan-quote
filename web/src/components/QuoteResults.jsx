@@ -1,5 +1,6 @@
 import BorrowerShell from './BorrowerShell'
 import './BorrowerStyles.css'
+import QuoteOptions from './QuoteOptions'
 import { formatCurrency, getQuoteStatusMeta, isQuoteInFlight } from '../lib/demoApp'
 
 export default function QuoteResults({
@@ -9,7 +10,11 @@ export default function QuoteResults({
   quoteResult,
   loadingTarget,
   activeView,
+  selectedProductId,
+  onSelectOption,
 }) {
+  const options = quoteResult?.options ?? []
+  const noProductFits = quoteResult?.quoteStatus === 'NO_ELIGIBLE_PRODUCT'
   const payment = quoteResult?.estimatedMonthlyPayment
   const principalInterest = payment ? Math.round(payment * 0.70) : null
   const taxesInsurance = payment ? Math.round(payment * 0.22) : null
@@ -29,17 +34,29 @@ export default function QuoteResults({
               <h1 className="borrower-v3-hero-title">{meta.headline}</h1>
               <p className="borrower-v3-hero-copy">{meta.detail}</p>
             </div>
+          ) : noProductFits ? (
+            <div>
+              <h1 className="borrower-v3-hero-title">No loan product fits this scenario</h1>
+              <p className="borrower-v3-hero-copy">Change the down payment, home price or program and try again. The reasons for each product are listed below.</p>
+            </div>
           ) : (
             <div>
               <h1 className="borrower-v3-hero-title">Initial quote result</h1>
-              <p className="borrower-v3-hero-metric">Estimated monthly payment: <strong>{payment ? formatCurrency(payment) : '--'}</strong></p>
+              <p className="borrower-v3-hero-metric">
+                {options.length > 1 ? 'Estimated monthly payment on the suggested option: ' : 'Estimated monthly payment: '}
+                <strong>{payment ? formatCurrency(payment) : '--'}</strong>
+              </p>
               <p className="borrower-v3-hero-copy">Confidence is moderate. Add borrower details to tighten lender + agent fit.</p>
             </div>
           )}
-          {!isQuoteInFlight(quoteResult) && (
+          {!isQuoteInFlight(quoteResult) && !noProductFits && (
             <button type="button" className="borrower-v3-btn borrower-v3-btn-primary" onClick={() => setActiveView?.(authState ? 'quote-refine' : 'auth')}>Refine quote</button>
           )}
         </section>
+
+        {!isQuoteInFlight(quoteResult) ? (
+          <QuoteOptions quote={quoteResult} selectedProductId={selectedProductId} onSelect={onSelectOption} />
+        ) : null}
 
         <section className="borrower-v3-grid-2">
           <article className="borrower-v3-card borrower-v3-panel">
