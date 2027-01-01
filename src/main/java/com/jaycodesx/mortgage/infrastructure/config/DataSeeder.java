@@ -21,7 +21,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class DataSeeder {
 
     @Bean
-    @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true")
     CommandLineRunner seedData(
             LoanQuoteRepository loanQuoteRepository,
             LoanQuoteService loanQuoteService
@@ -30,7 +30,7 @@ public class DataSeeder {
     }
 
     @Bean
-    @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true")
     CommandLineRunner seedBorrowers(BorrowerRepository borrowerRepository) {
         return args -> {
             if (borrowerRepository.count() > 0) {
