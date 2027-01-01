@@ -35,17 +35,7 @@ public class QuoteJobProcessor {
         if ("PUBLIC_QUOTE".equals(request.jobType())) {
             QuotePricingService.QuoteDecision decision = quotePricingService.pricePublicQuote(scenario);
             quoteMetricsService.recordQuoteCompleted(request.quoteId());
-            return new QuoteCalculationResponseDto(
-                    request.quoteId(),
-                    "PUBLIC",
-                    "ESTIMATED",
-                    decision.estimatedRate(),
-                    decision.estimatedApr(),
-                    decision.financedAmount(),
-                    decision.estimatedMonthlyPayment(),
-                    decision.estimatedCashToClose(),
-                    decision.qualificationTier()
-            );
+            return toResponse(request.quoteId(), "PUBLIC", "ESTIMATED", decision);
         }
 
         // REFINED_QUOTE — only financial inputs matter for pricing; identity fields are not used
@@ -61,16 +51,26 @@ public class QuoteJobProcessor {
 
         QuotePricingService.QuoteDecision decision = quotePricingService.priceRefinedQuote(scenario, refinement);
         quoteMetricsService.recordQuoteCompleted(request.quoteId());
+        return toResponse(request.quoteId(), "REFINED", "LEAD_READY", decision);
+    }
+
+    private QuoteCalculationResponseDto toResponse(Long quoteId, String stage, String statusWhenPriced,
+                                                   QuotePricingService.QuoteDecision decision) {
         return new QuoteCalculationResponseDto(
-                request.quoteId(),
-                "REFINED",
-                "LEAD_READY",
+                quoteId,
+                stage,
+                decision.hasOptions() ? statusWhenPriced : "NO_ELIGIBLE_PRODUCT",
                 decision.estimatedRate(),
                 decision.estimatedApr(),
                 decision.financedAmount(),
                 decision.estimatedMonthlyPayment(),
                 decision.estimatedCashToClose(),
-                decision.qualificationTier()
+                decision.qualificationTier(),
+                decision.options(),
+                decision.suggestedProductId(),
+                decision.suggestionReason(),
+                decision.ineligibleProducts(),
+                decision.pricedAt()
         );
     }
 }

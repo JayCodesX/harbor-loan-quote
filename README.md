@@ -2,23 +2,29 @@
 
 [![CI](https://github.com/JayCodesX/harbor-loan-quote/actions/workflows/ci.yml/badge.svg)](https://github.com/JayCodesX/harbor-loan-quote/actions/workflows/ci.yml)
 
-Mortgage quote and lead-generation platform: a borrower-facing React app, a separate admin app, an Nginx edge, and three Spring Boot services. A borrower gets a rate estimate, signs up, refines it with their own details and becomes a lead. An admin console shows the funnel and manages pricing.
+Mortgage quote and lead-generation platform: a borrower-facing React app, a separate admin app, an Nginx edge, and three Spring Boot services. A borrower gets a rate estimate, signs up, refines it with their own details and becomes a lead. The estimate is not one number: it is one priced option for each loan product the borrower qualifies for, each from the investor that buys that loan, with plain pros and cons and one suggested option. An admin console shows the funnel and manages investors, products and rate sheets.
 
 ## Screenshots
 
 Captured from the local stack on 2026-12-31.
 
-| Borrower: quick quote | Borrower: quote result |
+| Borrower: quick quote | Borrower: loan options |
 |---|---|
-| ![Borrower home page with the quick quote form](./docs/screenshots/borrower-home.png) | ![Initial quote result with the estimated payment breakdown](./docs/screenshots/borrower-quote.png) |
+| ![Borrower home page with the quick quote form](./docs/screenshots/borrower-home.png) | ![Quote result with one option per investor side by side, each with pros and cons, and one marked suggested](./docs/screenshots/borrower-quote.png) |
+
+| Admin: investors | Admin: product terms and version history |
+|---|---|
+| ![Admin investors screen listing the seven example investors with their types](./docs/screenshots/admin-investors.png) | ![Terms panel for one product with its version history, including a field the first version predates](./docs/screenshots/admin-product-versions.png) |
 
 | Admin: pricing products and rate sheets | Admin: lender directory |
 |---|---|
-| ![Admin pricing screen listing active products](./docs/screenshots/admin-pricing.png) | ![Admin lender directory for a county](./docs/screenshots/admin-lenders.png) |
+| ![Admin pricing screen listing products by investor](./docs/screenshots/admin-pricing.png) | ![Admin lender directory for a county](./docs/screenshots/admin-lenders.png) |
 
-**AI-agent tools (MCP), experimental.** A real session against pricing-service: a request with no API key is refused, a keyed agent discovers the three tools and gets a quote, and an invalid request comes back as a tool error that names every problem.
+The investors, rates and terms in these screenshots are the example data described under [How A Quote Is Priced](#how-a-quote-is-priced). The names are for illustration only and every number is invented.
 
-![MCP session: key check, tool discovery, a rate quote, and a rejected invalid request](./docs/screenshots/mcp-session.png)
+**AI-agent tools (MCP), experimental.** A real session against pricing-service: a request with no API key is refused, a keyed agent discovers the three tools and gets a quote with one option per investor, and an invalid request comes back as a tool error that names every problem.
+
+![MCP session: key check, tool discovery, a rate quote with its options, and a rejected invalid request](./docs/screenshots/mcp-session.png)
 
 ## Highlights
 
@@ -27,7 +33,8 @@ Captured from the local stack on 2026-12-31.
 - **RabbitMQ async messaging:** harbor-api and pricing-service publish to topic exchanges; notification-service consumes and pushes SSE. Built on a broker-agnostic transport abstraction ([ADR-0007](./docs/adr/phase-1-foundation/0007-messaging-transport-abstraction.md), [ADR-0050](./docs/adr/phase-2-pricing-engine/0050-message-broker-selection.md)).
 - **Security:** self-issued JWTs for users, role checks for admin endpoints, and service-to-service JWTs validated on issuer, audience, scope and type. A quote is readable only by the session or user that owns it.
 - **Tested:** JUnit unit tests and Testcontainers integration tests (real MySQL and Redpanda) across the three services, frontend unit tests, and a Playwright end-to-end suite. GitHub Actions runs the JUnit and frontend suites on every push and pull request.
-- **Decision-driven:** 56 [ADRs](./docs/adr) capture the design reasoning behind the system.
+- **Multi-investor pricing:** a quote returns one option per loan product the borrower qualifies for. Each option is priced from its own investor's active rate sheet, and records the rate sheet, terms version and markup version that produced it ([ADR-0057](./docs/adr/phase-2-pricing-engine/0057-multi-investor-quote-options.md), [ADR-0058](./docs/adr/phase-2-pricing-engine/0058-versioned-product-terms-and-markup.md)). See [How A Quote Is Priced](#how-a-quote-is-priced).
+- **Decision-driven:** 58 [ADRs](./docs/adr) capture the design reasoning behind the system.
 
 ### Experimental (off by default, see [Status](#status-and-known-limits))
 - **AI-agent tools (MCP):** pricing-service exposes its engine to LLM agents as typed **Model Context Protocol** tools via Spring AI ([ADR-0051](./docs/adr/phase-4-ai-integration/0051-expose-pricing-via-mcp.md)), behind API-key auth and per-key rate limiting ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md)). A [client demo](./mcp-client-demo) drives it with any OpenAI-compatible model ([ADR-0054](./docs/adr/phase-4-ai-integration/0054-mcp-client-agent-demo.md)).
@@ -41,18 +48,27 @@ Checked end to end on 2026-12-31 against a fresh clone.
 
 **Works by default:** public quotes with duplicate-request detection, sign-up and login, role checks, signed-in quote refinement and lead capture, live quote updates and rate-sheet alerts over RabbitMQ, calculators, the lender and agent directory, and the admin console.
 
+**Pricing, as it works now:**
+- A quote returns one priced option per loan product the borrower qualifies for, with pros, cons and one suggested option. Products the borrower does not qualify for are listed with the reason.
+- Each option is priced from the par row of its own investor's active rate sheet. Publishing a sheet for one investor changes that investor's options and no others.
+- If an investor has no usable sheet, that option is priced from the product's base rate and says so.
+- On a refined quote, each investor's loan-level price adjustments ([ADR-0020](./docs/adr/phase-2-pricing-engine/0020-llpa-modeling-approach.md)) are evaluated and added to that option's cash to close.
+- Product terms and investor markup are versioned by effective time. A new version changes eligibility or cost from its effective time onward, and a quote priced earlier still names the version it was priced under.
+
 **Works when switched on:**
 - **MCP:** the three tools, the API-key check and the per-key rate limit. It is reachable only inside the Docker network; no compose file publishes the port or routes to it yet.
 - **Kafka stream:** topic, both consumer groups, audit rows and browser alerts (`APP_KAFKA_ENABLED=true`).
 - **Tracing:** traces from pricing-service and notification-service, including one that follows a rate-sheet activation through Kafka into the consumers. harbor-api is not instrumented yet, so no trace covers a borrower request from the edge.
 
 **Not working or not connected yet:**
-- **Published rate sheets do not change quotes.** Publishing stores the sheet, writes the audit row and alerts browsers, but the pricing engine still prices from product base rates and adjustment rules. The LLPA evaluator ([ADR-0020](./docs/adr/phase-2-pricing-engine/0020-llpa-modeling-approach.md)) is built and unit-tested but not called.
+- **Pricing is simplified in known ways.** Options are compared within the program and term the borrower asked for, not across programs, because mortgage insurance is not modelled. Markup and price adjustments are added to cash to close with the rate held at par; the engine does not move along the rate ladder. APR is the rate plus a fixed spread and does not reflect points. On a refined quote the credit score is counted by both the generic rate rule and the investor's price adjustments. Debt-to-income is monthly debts over monthly income, without the new payment. There are no rate locks.
+- **Loan-level price adjustments have no admin screen** and are not versioned the way product terms are. They come from seed data.
 - **Keycloak sign-in** does not work as documented below. The realm name and users in this README do not match the imported realm file.
 - **Dead-letter handling** is not wired. `DeadLetterQueuePublisher` exists but nothing calls it, and the `dlq-*.sh` scripts target the optional SQS profile only.
 - **The web apps call four endpoints that do not exist yet:** `/auth/refresh`, `/auth/logout`, `/legal/policies` and `/admin/reports/export`.
 - **The admin dashboard's "Operational highlights"** panel is placeholder text.
 - **The cloud deploy kit and the SQS profile** are not covered by automated checks.
+- **Not hardened for production.** There is no account lockout after failed sign-ins, passwords only need 8 characters, every service connects to MySQL as root, the containers run as root, and consent records and funnel metrics accept requests with no sign-in.
 
 ## Tech Stack
 **Backend:** Java 17/21, Spring Boot, Spring AI (MCP), MyBatis · **Data:** MySQL, Redis · **Messaging:** RabbitMQ (work queues), with Kafka/Redpanda (event stream) as an option, via a broker-agnostic transport · **Observability:** OpenTelemetry, Grafana (Tempo/Loki/Prometheus) · **AI:** Model Context Protocol, any OpenAI-compatible LLM (Ollama, OpenAI, …) · **Auth:** JWT, API keys, OIDC/Keycloak (experimental) · **Frontend:** React, Vite · **Infra:** Docker Compose, Nginx, Cloudflare Tunnel, Oracle Cloud, Jenkins CI
@@ -110,14 +126,41 @@ flowchart LR
 
 1. Anonymous user requests a public mortgage quote.
 2. `harbor-api` deduplicates repeated requests per session and persists quote state.
-3. `harbor-api` calls `pricing-service` synchronously over HTTP; `pricing-service` prices the scenario from its persisted product catalog and returns a result.
-4. `harbor-api` updates the quote read model with the pricing result.
-5. If an authenticated user refines the quote, `harbor-api` captures the lead in-process.
+3. `harbor-api` calls `pricing-service` synchronously over HTTP. `pricing-service` finds every active product for the requested program and term, checks the borrower against each product's terms, prices each qualifying product from its own investor's rate sheet, and returns the options with one suggested.
+4. `harbor-api` stores every option with the ids of the rate sheet, terms version and markup version that priced it, and fills the quote's top-level rate, payment and cash to close from the suggested option.
+5. If an authenticated user refines the quote, `harbor-api` captures the lead in-process and records which option it was captured on: the one the borrower chose, or the suggested one.
 6. `harbor-api` publishes a quote notification snapshot to the `quote.notification.events` RabbitMQ exchange (routing key `QUOTE_NOTIFICATION_SNAPSHOT`).
 7. `notification-service` consumes from queue `quote.notification.snapshot`, stores the snapshot in Redis, and pushes an SSE update to the frontend.
 8. When a rate sheet is activated, `pricing-service` publishes `RATE_SHEET_ACTIVATED` to RabbitMQ (the default notification flow). With `APP_KAFKA_ENABLED=true` it also publishes to the `pricing.rate-sheet.activated` **Kafka** topic, which fans out to independent consumer groups: `rate-change-audit` (durable, replayable audit log) and `rate-change-sse` (SSE broadcast). Cache eviction stays in-process at the write site.
 9. `admin-web` reads aggregated metrics through `harbor-api`.
 10. With MCP switched on, **AI agents** call `pricing-service` directly over MCP: they discover the typed tools (`getRateQuote`, `listLoanPrograms`, `getLoanProgramDetails`), call them through the API-key + rate-limited gateway, and get real quotes from the same engine, with no reimplementation and no made-up numbers.
+
+## How A Quote Is Priced
+
+**What an investor is.** An investor is whoever buys the loan from the lender that originated it. That includes Fannie Mae and Freddie Mac, and Ginnie Mae for FHA and VA loans. It also includes other lenders and large institutions that buy loans and then resell them to the agencies, build their own mortgage-backed securities, or keep the loans.
+
+Example data. Investor names are for illustration only. All rates, prices and eligibility rules are invented and are not these companies' actual terms.
+
+Harbor ships with seven example investors of five types:
+
+| Investor | Type | Example products |
+|---|---|---|
+| Fannie Mae, Freddie Mac | Agency | Conventional 30 and 15 |
+| Ginnie Mae | Government | FHA 30, VA 30 |
+| Wells Fargo | Aggregator (resells to the agencies) | Conventional 30 and 15, FHA 30 |
+| BB&T | Aggregator | Conventional 30, VA 30 |
+| JPM | Institutional (creates its own securities) | Jumbo 30, Conventional 30 |
+| Regional Bank | Portfolio (keeps its loans) | Jumbo 30 |
+
+**Products and options.** A product is one investor buying one program at one term, so Fannie Mae Conventional 30 and Freddie Mac Conventional 30 are two products with their own eligibility rules. A quote returns one option for each product the borrower qualifies for. Rate sheets do not compete with each other: an option's rate comes from the par row of its own investor's active rate sheet, and never from another investor's sheet. Each option lists its pros and cons, built by fixed rules from its own figures, and the option with the lowest monthly payment is suggested (a tie goes to the lower cash to close).
+
+**Markup.** An investor can add a markup to a product, in points on top of its own rate sheet price. It is a fixed rule for the product, applied the same way to every borrower, and it shows as its own line on the option.
+
+**Versions.** A product's eligibility terms are never edited in place. Saving changed terms writes a new version with the time it takes effect, which can be in the future, and closes the version before it. Markup has its own version history, separate from the terms. Fields get added over time, so each terms version records which set of fields it was written with, and an older version is read with a documented default for any field added after it (for example, a version written before "maximum debt-to-income" existed is read as having no limit). Every quote option records the terms version, the markup version and the rate sheet that priced it, so a past quote can be explained exactly.
+
+**Times.** Effective times are stored in UTC. The admin console takes them in your local time zone and converts them.
+
+**Sample rate sheets.** [`scripts/rate-sheets/`](./scripts/rate-sheets) has one made-up sheet per example investor, each listing only the products that investor buys. Upload one on the admin Pricing screen to see that investor's options change. A fresh stack starts with a starter sheet per investor, so quotes price from rate sheets straight away. Starter sheets expire after 180 days. After that an option is priced from its product's base rate, and says so, until a sheet is published for its investor.
 
 ## Service Boundaries
 
@@ -139,7 +182,8 @@ Owns:
 Owns:
 - synchronous quote pricing (called by harbor-api over HTTP per ADR-0003)
 - pricing catalog persistence in `mortgage_pricing`
-- pricing products, rate sheets, and adjustment rules
+- investors, pricing products (investor + program + term), versioned product terms and markup, rate sheets, loan-level price adjustments and adjustment rules
+- choosing the products a borrower qualifies for, pricing each from its own investor's rate sheet, and building the pros, cons and suggestion
 - Redis pricing cache
 - pricing metrics
 - rate-sheet-activated event publishing to RabbitMQ **and Kafka**
@@ -212,7 +256,8 @@ The SQS adapter and LocalStack container exist behind the `integration` profile.
 - **Tools:** `getRateQuote`, `listLoanPrograms`, `getLoanProgramDetails`
 - **Transport:** SSE over Spring MVC (`GET /sse`, `POST /mcp/message`)
 - **Security ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md)):** a scoped filter on `/sse` + `/mcp/**` enforces API-key auth (`X-API-Key`) then per-key Bucket4j rate limiting, before any request reaches the DB or cache
-- **Input checks:** `getRateQuote` applies the same rules as the public quote API (positive price, down payment below the price, 5-digit ZIP, term of 1 to 40 years) and also requires an active loan program. A bad call returns a tool error that lists every problem, so an agent never receives a quote for an invalid request.
+- **Results:** `getRateQuote` returns the same options the web app shows: one per product the scenario qualifies for, each with its investor, rate, payment, cash to close, markup, pros and cons, plus the suggested option and its reason. Products that were not offered come back with the reason. `listLoanPrograms` returns one entry per investor and term.
+- **Input checks:** `getRateQuote` applies the same rules as the public quote API (positive price, down payment below the price, 5-digit ZIP, term of 1 to 40 years) and also requires an active loan program offered at the requested term. A bad call returns a tool error that lists every problem, so an agent never receives a quote for an invalid request.
 - **Config:** `HARBOR_MCP_ENABLED`, `HARBOR_MCP_API_KEYS`, `HARBOR_MCP_RPM`
 - **Reach:** pricing-service listens on the Docker network only. To call the tools from the host, publish port 8084 yourself or run pricing-service with `mvn spring-boot:run`, as the client demo does.
 
@@ -254,6 +299,14 @@ Required OIDC settings:
 - `APP_USER_TOKEN_AUDIENCE=mortgage-loan-api-web`
 - `APP_USER_TOKEN_JWK_SET_URI=http://keycloak:8080/realms/mortgage-loan-api/protocol/openid-connect/certs`
 
+### Who can reach what
+- **A quote** can be read, and refined into a lead, only by its owner: the account it is attached to, or the browser session that created it while it has no account yet. Refining never moves a quote to another session or account. Anyone else gets the same answer as for a quote that does not exist.
+- **Borrower records and saved loans** are staff data. Every `/borrowers` endpoint and `POST /loans`, `GET /loans/{id}` and `GET /loans/{id}/amortization` need an admin token. The two calculators stay public.
+- **Admin endpoints** need the admin role.
+
+### Seeded accounts
+The admin and user accounts used for local development are created only when `APP_SEED_ENABLED=true`, and `docker-compose.prod.yml` sets it to `false`. They have no built-in password. Earlier versions created them with one fixed password that is in this repository's history; on every start the api now checks for that password on those two accounts and, if it finds it, replaces it with a random one so it cannot be used.
+
 ### Service-to-service authentication
 Internal services use service JWTs with issuer, audience, scope, and type validation.
 
@@ -290,6 +343,12 @@ The separate admin app at `/admin/` displays:
 - system snapshot metrics
 - lender and agent directory management
 
+It also manages the pricing catalog:
+- investors: add one, or change its name, type or active flag
+- products: create one for an investor, program and term with its eligibility terms
+- terms and markup: saving a change creates a new version with an effective time, and each product shows its version history
+- rate sheets: publish a sheet for an investor chosen from the list; rows for products that investor does not buy are rejected
+
 ### Admin summary endpoint
 - `GET /api/metrics/admin/summary`
 
@@ -312,6 +371,8 @@ cp .env.example .env                # then fill it in, following the comments at
 ```
 
 `.env` needs five random secrets and one RSA key pair; `.env.example` has the exact `openssl` commands. Without them pricing-service and notification-service stop at startup.
+
+`.env` also decides whether the stack seeds demo data and two local accounts. Seeding is off unless `APP_SEED_ENABLED=true`, and the accounts have no built-in password: set `APP_SEED_ADMIN_PASSWORD` and `APP_SEED_USER_PASSWORD` to passwords of your own. If you leave one empty, a random password is generated and printed once in the api log when the account is created.
 
 ### Default stack (full 3-service RabbitMQ stack)
 ```bash
@@ -373,6 +434,8 @@ docker compose down
 
 The local certificate is self-signed, so the browser will warn the first time.
 
+With seeding on, sign in to the admin app as `admin@jaycodesx.dev` and to the borrower app as `jay@jaycodesx.dev`, each with the password you set in `.env`.
+
 ## Testing
 
 ### Backend tests
@@ -398,7 +461,11 @@ npm install
 npx playwright install chromium
 ```
 
-The admin tests sign in as the seeded local admin. Set `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` and `E2E_BASE_URL` to point the suite at another environment.
+To run in an installed Chrome instead of the downloaded Chromium, set `E2E_BROWSER_CHANNEL=chrome`.
+
+The suite changes pricing data as it runs: it publishes a Freddie Mac rate sheet and saves two terms versions for one BB&T product, then checks the borrower quote reflects each change. It restores the terms it changed, and the versions it wrote stay in the history.
+
+The admin tests sign in as the seeded local admin. Its password is not in the repository, so set `E2E_ADMIN_PASSWORD` to the value you gave `APP_SEED_ADMIN_PASSWORD`. Set `E2E_ADMIN_EMAIL` and `E2E_BASE_URL` as well to point the suite at another environment.
 
 Run against the full integration stack:
 ```bash
@@ -456,8 +523,8 @@ Source:
 - `web/`
 
 Focus:
-- public quote flow
-- refined quote flow
+- public quote flow, with the loan options side by side
+- refined quote flow, with the borrower's chosen option recorded on the lead
 - my quotes history
 - calculators
 - lender and agent match directory
@@ -472,6 +539,7 @@ Focus:
 - operational visibility
 - borrower, quote, lead, and pricing metrics
 - lender and agent directory management
+- investors, products, versioned terms and markup, and rate sheet publishing
 
 ## Java Namespace
 All Java services use:
@@ -543,10 +611,12 @@ pricing-service/src/main/java/com/jaycodesx/mortgage
 │  ├─ metrics
 │  └─ security
 ├─ pricing
+│  ├─ controller           # admin endpoints: investors, products, versions, rate sheets
 │  ├─ messaging            # RateChangeEventPublisher + RateChangeAuditListener
-│  ├─ model
+│  ├─ model                # Investor, PricingProduct, terms and markup versions, rate sheets
 │  ├─ repository
-│  └─ service
+│  ├─ service              # QuotePricingService, ParRateResolver, ProductEligibility, QuoteOptionAdvisor
+│  └─ terms                # version rules and the registry of fields added over time
 ├─ quote
 │  ├─ dto
 │  ├─ model
@@ -629,6 +699,13 @@ nginx/default.tunnel.conf # TLS-free routing for the tunnel deploy
 ### Admin directory management
 - `GET /admin/agents`
 - `GET /admin/lenders`
+
+### Admin pricing catalog
+- `GET /api/admin/investors`, `POST /api/admin/investors`, `PUT /api/admin/investors/{id}`
+- `GET /api/admin/products`, `POST /api/admin/products`, `PUT /api/admin/products/{id}`
+- `GET /api/admin/products/{id}/terms-versions`, `POST /api/admin/products/{id}/terms-versions`
+- `GET /api/admin/products/{id}/markup-versions`, `POST /api/admin/products/{id}/markup-versions`
+- `POST /api/admin/rate-sheets`
 
 ### Metrics
 - `GET /api/metrics/quotes`

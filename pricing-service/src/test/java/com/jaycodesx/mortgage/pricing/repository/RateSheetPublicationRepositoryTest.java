@@ -2,6 +2,9 @@ package com.jaycodesx.mortgage.pricing.repository;
 
 import com.jaycodesx.mortgage.pricing.model.RateSheetEntry;
 import com.jaycodesx.mortgage.pricing.model.RateSheetPublication;
+import com.jaycodesx.mortgage.pricing.model.Investor;
+import com.jaycodesx.mortgage.pricing.model.InvestorType;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -26,6 +29,16 @@ class RateSheetPublicationRepositoryTest {
     @Container
     @ServiceConnection
     static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.4");
+
+    @Autowired
+    private InvestorRepository investorRepository;
+
+    /** Rate sheets and price adjustments reference an investor by code, so the investors come first. */
+    @BeforeEach
+    void investorsExist() {
+        investorRepository.save(new Investor("FANNIE_MAE", "Fannie Mae", InvestorType.AGENCY, true));
+        investorRepository.save(new Investor("FREDDIE_MAC", "Freddie Mac", InvestorType.AGENCY, true));
+    }
 
     @Autowired
     private RateSheetPublicationRepository publicationRepository;

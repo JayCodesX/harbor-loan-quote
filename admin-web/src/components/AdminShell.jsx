@@ -1,4 +1,4 @@
-const tabs = ['Dashboard', 'Workspace', 'Pricing', 'Lenders', 'Agents', 'Reports']
+const tabs = ['Dashboard', 'Workspace', 'Pricing', 'Investors', 'Lenders', 'Agents', 'Reports']
 
 export default function AdminShell({
   activeTab,

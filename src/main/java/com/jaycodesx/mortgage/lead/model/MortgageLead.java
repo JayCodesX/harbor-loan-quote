@@ -31,6 +31,35 @@ public class MortgageLead {
     @Column(nullable = false)
     private String leadSource;
 
+    /**
+     * The quote option this lead was captured on, and the pricing-service rows that priced it:
+     * the product, the terms version and markup version in effect, and the rate sheet. Kept on
+     * the lead so a loan officer can see exactly what the borrower was shown, and so the figures
+     * can still be explained after any of those rows has been replaced. All null when the
+     * refined quote had no product the borrower qualified for.
+     */
+    @Column
+    private Long productId;
+
+    @Column(length = 50)
+    private String investorCode;
+
+    @Column(length = 80)
+    private String productName;
+
+    /** BORROWER_SELECTED or SUGGESTED. */
+    @Column(length = 20)
+    private String optionChoice;
+
+    @Column
+    private Long productTermsVersionId;
+
+    @Column
+    private Long productMarkupVersionId;
+
+    @Column
+    private Long rateSheetId;
+
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
@@ -78,4 +107,19 @@ public class MortgageLead {
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
+
+    public Long getProductId() { return productId; }
+    public void setProductId(Long productId) { this.productId = productId; }
+    public String getInvestorCode() { return investorCode; }
+    public void setInvestorCode(String investorCode) { this.investorCode = investorCode; }
+    public String getProductName() { return productName; }
+    public void setProductName(String productName) { this.productName = productName; }
+    public String getOptionChoice() { return optionChoice; }
+    public void setOptionChoice(String optionChoice) { this.optionChoice = optionChoice; }
+    public Long getProductTermsVersionId() { return productTermsVersionId; }
+    public void setProductTermsVersionId(Long productTermsVersionId) { this.productTermsVersionId = productTermsVersionId; }
+    public Long getProductMarkupVersionId() { return productMarkupVersionId; }
+    public void setProductMarkupVersionId(Long productMarkupVersionId) { this.productMarkupVersionId = productMarkupVersionId; }
+    public Long getRateSheetId() { return rateSheetId; }
+    public void setRateSheetId(Long rateSheetId) { this.rateSheetId = rateSheetId; }
 }

@@ -22,6 +22,7 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 @RestController
 @RequestMapping("/loans")
 public class LoanController {
@@ -39,13 +40,10 @@ public class LoanController {
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
             @Valid @RequestBody LoanCreateRequestDto request
     ) {
-        try {
-            userTokenAuthorizationService.requireAuthenticatedUser(authorizationHeader);
-        } catch (IllegalArgumentException ex) {
-            HttpStatus status = ex.getMessage().contains("token") ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST;
-            return Mono.just(ResponseEntity.status(status).body((Object) ex.getMessage()));
+        Optional<ResponseEntity<Object>> refused = refuseUnlessStaff(authorizationHeader);
+        if (refused.isPresent()) {
+            return Mono.just(refused.get());
         }
-
         return Mono.fromCallable(() -> (Object) loanService.createLoan(request))
                 .subscribeOn(Schedulers.boundedElastic())
                 .map(createdLoan -> ResponseEntity.status(HttpStatus.CREATED).body(createdLoan))
@@ -55,19 +53,50 @@ public class LoanController {
     }
 
     @GetMapping("/{id}")
-    public Mono<ResponseEntity<Loan>> getLoanById(@PathVariable Long id) {
+    public Mono<ResponseEntity<Object>> getLoanById(
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
+            @PathVariable Long id
+    ) {
+        Optional<ResponseEntity<Object>> refused = refuseUnlessStaff(authorizationHeader);
+        if (refused.isPresent()) {
+            return Mono.just(refused.get());
+        }
         return Mono.fromCallable(() -> loanService.findById(id)
-                        .map(ResponseEntity::ok)
+                        .map(loan -> ResponseEntity.ok((Object) loan))
                         .orElseGet(() -> ResponseEntity.notFound().build()))
                 .subscribeOn(Schedulers.boundedElastic());
     }
 
     @GetMapping("/{id}/amortization")
-    public Mono<ResponseEntity<Object>> getAmortization(@PathVariable Long id) {
+    public Mono<ResponseEntity<Object>> getAmortization(
+            @RequestHeader(value = "Authorization", required = false) String authorizationHeader,
+            @PathVariable Long id
+    ) {
+        Optional<ResponseEntity<Object>> refused = refuseUnlessStaff(authorizationHeader);
+        if (refused.isPresent()) {
+            return Mono.just(refused.get());
+        }
         return Mono.fromCallable(() -> (Object) loanService.buildAmortization(id))
                 .subscribeOn(Schedulers.boundedElastic())
                 .map(ResponseEntity::ok)
                 .onErrorResume(IllegalArgumentException.class, ex -> Mono.just(ResponseEntity.notFound().build()));
+    }
+
+    /**
+     * Saved loans belong to borrowers and are staff data, like the borrower records they point
+     * to: creating one, reading one and reading its schedule all need an admin token. The two
+     * calculators below work on numbers the caller supplies and stay public.
+     *
+     * @return the 401 or 403 to send back, or empty when the caller is an admin
+     */
+    private Optional<ResponseEntity<Object>> refuseUnlessStaff(String authorizationHeader) {
+        try {
+            userTokenAuthorizationService.requireAdminUser(authorizationHeader);
+            return Optional.empty();
+        } catch (IllegalArgumentException ex) {
+            HttpStatus status = "Admin role required".equals(ex.getMessage()) ? HttpStatus.FORBIDDEN : HttpStatus.UNAUTHORIZED;
+            return Optional.of(ResponseEntity.status(status).body(ex.getMessage()));
+        }
     }
 
     @GetMapping("/amortization/calculate")

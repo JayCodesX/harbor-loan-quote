@@ -69,6 +69,21 @@ public class LoanQuote {
     @Column(length = 40)
     private String qualificationTier;
 
+    /** The option the engine suggested the last time this quote was priced. */
+    @Column
+    private Long suggestedProductId;
+
+    @Column(length = 200)
+    private String suggestionReason;
+
+    /** Products the borrower did not qualify for, with reasons, as a JSON array. */
+    @Column(length = 4000)
+    private String ineligibleProductsJson;
+
+    /** When pricing-service read the versions and rate sheets for the current options. */
+    @Column
+    private LocalDateTime pricedAt;
+
     @Column(nullable = false, length = 20)
     private String quoteStage;
 
@@ -129,6 +144,14 @@ public class LoanQuote {
     public void setEstimatedCashToClose(BigDecimal estimatedCashToClose) { this.estimatedCashToClose = estimatedCashToClose; }
     public String getQualificationTier() { return qualificationTier; }
     public void setQualificationTier(String qualificationTier) { this.qualificationTier = qualificationTier; }
+    public Long getSuggestedProductId() { return suggestedProductId; }
+    public void setSuggestedProductId(Long suggestedProductId) { this.suggestedProductId = suggestedProductId; }
+    public String getSuggestionReason() { return suggestionReason; }
+    public void setSuggestionReason(String suggestionReason) { this.suggestionReason = suggestionReason; }
+    public String getIneligibleProductsJson() { return ineligibleProductsJson; }
+    public void setIneligibleProductsJson(String ineligibleProductsJson) { this.ineligibleProductsJson = ineligibleProductsJson; }
+    public LocalDateTime getPricedAt() { return pricedAt; }
+    public void setPricedAt(LocalDateTime pricedAt) { this.pricedAt = pricedAt; }
     public String getQuoteStage() { return quoteStage; }
     public void setQuoteStage(String quoteStage) { this.quoteStage = quoteStage; }
     public String getQuoteStatus() { return quoteStatus; }

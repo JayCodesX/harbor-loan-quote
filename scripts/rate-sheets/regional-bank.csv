@@ -1,0 +1,11 @@
+# Example data. Investor names are for illustration only. All rates, prices and eligibility rules are invented and are not these companies' actual terms.
+# Sample rate sheet for Regional Bank (investor code REGIONAL_BANK). It lists only the products Regional Bank buys.
+# Columns: productTermId,rate,price
+# rate is a percent. price is in points: positive buys the rate down, negative is a lender credit, 0.0000 is par.
+JUMBO_30,6.1250,1.6250
+JUMBO_30,6.2500,1.0000
+JUMBO_30,6.3750,0.5000
+JUMBO_30,6.5000,0.0000
+JUMBO_30,6.6250,-0.3750
+JUMBO_30,6.7500,-0.7500
+JUMBO_30,6.8750,-1.0000
