@@ -73,16 +73,13 @@ spring:
     open-in-view: false
 
 harbor:
-  # Agent-facing MCP boundary (ADR-0053). Secured + rate-limited independently of
-  # the internal service-token flow below.
+  # Agent-facing MCP boundary (ADR-0053, ADR-0059). Secured and rate-limited
+  # independently of the internal service-token flow below.
   mcp:
-    # Locally the gateway is off so you can explore the MCP server with no key.
-    # In any deployed environment set HARBOR_MCP_ENABLED=true and supply keys.
-    enabled: ${HARBOR_MCP_ENABLED:false}
-    # Comma-separated list of accepted API keys, injected from a secret. Never
-    # commit real keys; the empty default means "no key accepted" when enabled.
-    api-keys: ${HARBOR_MCP_API_KEYS:}
-    # Per-key token-bucket size and per-minute refill.
+    # On by default: every MCP request needs an account holder's API key, which
+    # they create on the account page. There are no keys in configuration.
+    enabled: ${HARBOR_MCP_ENABLED:true}
+    # Default per-key limit per minute. A key can carry its own.
     requests-per-minute: ${HARBOR_MCP_RPM:60}
 
 app:

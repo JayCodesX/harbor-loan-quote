@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jaycodesx.mortgage.infrastructure.metrics.QuoteMetricsService;
 import com.jaycodesx.mortgage.infrastructure.security.OutboundServiceTokenService;
 import com.jaycodesx.mortgage.infrastructure.security.ServiceTokenValidator;
+import com.jaycodesx.mortgage.mcp.keys.AgentApiKeyService;
 import com.jaycodesx.mortgage.pricing.service.PricingCacheService;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -38,6 +40,8 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -49,7 +53,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <ul>
  *   <li>the web path is the HTTP call harbor-api makes, {@code POST /internal/quotes/calculate};</li>
  *   <li>the agent path is a real MCP session (open {@code /sse}, initialize, {@code tools/call})
- *       through the API-key gateway.</li>
+ *       through the API-key gateway, with a key issued to an account for the test.</li>
  * </ul>
  * Every figure, id, pro, con and reason the agent receives must equal what the web path returned
  * for the same scenario. The Redis cache and the Redis-backed metrics are mocked, so each call
@@ -64,13 +68,10 @@ import static org.assertj.core.api.Assertions.assertThat;
                 // No Redis in this test. A closed port makes a stray Redis call fail here the same
                 // way it fails in CI, instead of quietly reaching whatever listens on 6379.
                 "spring.data.redis.port=1",
-                "harbor.mcp.enabled=true",
-                "harbor.mcp.api-keys=" + McpQuoteMatchesWebQuoteIntegrationTest.API_KEY
+                "harbor.mcp.requests-per-minute=600"
         })
 @Testcontainers
 class McpQuoteMatchesWebQuoteIntegrationTest {
-
-    static final String API_KEY = "parity-test-key";
 
     @Container
     @ServiceConnection
@@ -91,13 +92,18 @@ class McpQuoteMatchesWebQuoteIntegrationTest {
 
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient http = HttpClient.newHttpClient();
+    @Autowired
+    AgentApiKeyService apiKeys;
+
     private McpSyncClient agent;
     private InitializeResult session;
 
     @BeforeEach
     void openAgentSession() {
+        String key = apiKeys.issue("parity-" + UUID.randomUUID() + "@example.com", "Parity test",
+                Set.of(AgentApiKeyService.SCOPE_PRICING_READ), null, null).key();
         agent = McpClient.sync(HttpClientSseClientTransport.builder("http://localhost:" + port)
-                        .customizeRequest(request -> request.header("X-API-Key", API_KEY))
+                        .customizeRequest(request -> request.header("X-API-Key", key))
                         .build())
                 .requestTimeout(Duration.ofSeconds(20))
                 .build();
