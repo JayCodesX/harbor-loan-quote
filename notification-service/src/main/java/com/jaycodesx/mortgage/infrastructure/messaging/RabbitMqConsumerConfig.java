@@ -7,6 +7,7 @@ import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.support.converter.DefaultJackson2JavaTypeMapper;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,6 +28,17 @@ import org.springframework.context.annotation.Configuration;
 @ConditionalOnProperty(name = "app.rabbitmq.consumer.enabled", havingValue = "true")
 public class RabbitMqConsumerConfig {
 
+    /**
+     * True when the RabbitMQ rate-sheet listener should run: RabbitMQ consuming is
+     * on, and the rate-sheet path has not been handed to Kafka. It is a separate
+     * switch from {@code app.rabbitmq.consumer.enabled} because that one also
+     * controls the quote-notification listener, which has no Kafka replacement.
+     * Turning the whole RabbitMQ consumer off to avoid duplicate rate alerts used
+     * to stop quote updates as well.
+     */
+    public static final String RATE_SHEET_CONSUMER_ENABLED =
+            "${app.rabbitmq.consumer.enabled:false} and ${app.rabbitmq.rate-sheet-consumer.enabled:true}";
+
     public static final String RATE_SHEET_EXCHANGE = "rate-sheet.events";
     public static final String RATE_SHEET_ACTIVATED_QUEUE = "rate-sheet.activated";
     public static final String RATE_SHEET_ACTIVATED_ROUTING_KEY = "RATE_SHEET_ACTIVATED";
@@ -36,16 +48,19 @@ public class RabbitMqConsumerConfig {
     public static final String QUOTE_NOTIFICATION_ROUTING_KEY = "QUOTE_NOTIFICATION_SNAPSHOT";
 
     @Bean
+    @ConditionalOnExpression(RATE_SHEET_CONSUMER_ENABLED)
     TopicExchange rateSheetEventsExchange() {
         return new TopicExchange(RATE_SHEET_EXCHANGE, true, false);
     }
 
     @Bean
+    @ConditionalOnExpression(RATE_SHEET_CONSUMER_ENABLED)
     Queue rateSheetActivatedQueue() {
         return new Queue(RATE_SHEET_ACTIVATED_QUEUE, true);
     }
 
     @Bean
+    @ConditionalOnExpression(RATE_SHEET_CONSUMER_ENABLED)
     Binding rateSheetActivatedBinding(Queue rateSheetActivatedQueue, TopicExchange rateSheetEventsExchange) {
         return BindingBuilder.bind(rateSheetActivatedQueue)
                 .to(rateSheetEventsExchange)
