@@ -783,7 +783,10 @@ const saveAuthState = (nextAuthState) => {
       return undefined
     }
 
-    const stream = new EventSource(`${endpoints.quoteEventsBase}/${quoteResult.id}/events`)
+    // EventSource cannot send headers, so the owning session goes in the query string.
+    const stream = new EventSource(
+      `${endpoints.quoteEventsBase}/${quoteResult.id}/events?sessionId=${encodeURIComponent(sessionId)}`,
+    )
     stream.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data)
@@ -797,7 +800,7 @@ const saveAuthState = (nextAuthState) => {
     stream.onerror = () => stream.close()
 
     return () => stream.close()
-  }, [endpoints.quoteEventsBase, quoteResult?.id, quoteResult?.processingStatus])
+  }, [endpoints.quoteEventsBase, quoteResult?.id, quoteResult?.processingStatus, sessionId])
 
   useEffect(() => {
     if (typeof window === 'undefined' || !authState?.accessToken) {

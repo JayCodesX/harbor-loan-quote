@@ -31,14 +31,19 @@ spring:
         spring.json.value.default.type: com.jaycodesx.mortgage.ratesheet.messaging.RateSheetActivatedMessage
 
 app:
-  # Rate-change stream toggle (ADR-0052). Enable this AND disable the RabbitMQ
-  # consumer below so only one SSE broadcast path is active.
+  # Rate-change stream toggle (ADR-0052). Enable this AND turn off the RabbitMQ
+  # rate-sheet consumer below so only one SSE broadcast path is active.
   kafka:
     enabled: ${APP_KAFKA_ENABLED:false}
     topic: ${APP_KAFKA_TOPIC:pricing.rate-sheet.activated}
   rabbitmq:
+    # All RabbitMQ listeners. Quote notifications have no other transport, so
+    # leave this on wherever quote updates should reach the browser.
     consumer:
       enabled: ${APP_RABBITMQ_CONSUMER_ENABLED:false}
+    # Only the rate-sheet listener. Set to false when Kafka carries rate changes.
+    rate-sheet-consumer:
+      enabled: ${APP_RABBITMQ_RATE_SHEET_CONSUMER_ENABLED:true}
   messaging:
     enabled: ${APP_MESSAGING_ENABLED:true}
     consumer-enabled: ${APP_MESSAGING_CONSUMER_ENABLED:true}

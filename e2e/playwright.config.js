@@ -9,7 +9,7 @@ export default defineConfig({
   fullyParallel: false,
   reporter: [['list'], ['junit', { outputFile: 'test-results/e2e-junit.xml' }]],
   use: {
-    baseURL: 'https://localhost:8443',
+    baseURL: process.env.E2E_BASE_URL || 'https://localhost:8443',
     ignoreHTTPSErrors: true,
     headless: true,
     trace: 'retain-on-failure',

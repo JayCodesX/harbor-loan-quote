@@ -148,6 +148,40 @@ class LoanQuoteServiceTest {
     }
 
     @Test
+    void getQuoteForOwnerReturnsTheQuoteToItsSessionOrItsUser() throws Exception {
+        LoanQuote quote = buildQuote();
+        quote.setUserId("owner@example.com");
+        when(loanQuoteRepository.findById(5L)).thenReturn(Optional.of(quote));
+        when(borrowerQuoteProfileRepository.findByLoanQuoteId(5L)).thenReturn(Optional.empty());
+        when(mortgageLeadRepository.findByLoanQuoteId(5L)).thenReturn(Optional.empty());
+
+        assertThat(loanQuoteService.getQuoteForOwner(5L, "session-5", null)).isPresent();
+        assertThat(loanQuoteService.getQuoteForOwner(5L, null, "owner@example.com")).isPresent();
+        assertThat(loanQuoteService.getQuoteForOwner(5L, "someone-else", "owner@example.com")).isPresent();
+    }
+
+    @Test
+    void getQuoteForOwnerHidesTheQuoteFromEveryoneElse() throws Exception {
+        LoanQuote quote = buildQuote();
+        quote.setUserId("owner@example.com");
+        when(loanQuoteRepository.findById(5L)).thenReturn(Optional.of(quote));
+
+        assertThat(loanQuoteService.getQuoteForOwner(5L, "someone-else", null)).isEmpty();
+        assertThat(loanQuoteService.getQuoteForOwner(5L, null, "other@example.com")).isEmpty();
+        assertThat(loanQuoteService.getQuoteForOwner(5L, null, null)).isEmpty();
+        assertThat(loanQuoteService.getQuoteForOwner(5L, " ", "")).isEmpty();
+    }
+
+    @Test
+    void getQuoteForOwnerDoesNotMatchAnUnattachedQuoteToABlankUser() throws Exception {
+        LoanQuote quote = buildQuote();
+        quote.setUserId(null);
+        when(loanQuoteRepository.findById(5L)).thenReturn(Optional.of(quote));
+
+        assertThat(loanQuoteService.getQuoteForOwner(5L, null, null)).isEmpty();
+    }
+
+    @Test
     void refineQuoteCallsPricingAndReturnsCompleted() throws Exception {
         LoanQuote quote = buildQuote();
         BorrowerQuoteProfile savedProfile = new BorrowerQuoteProfile();

@@ -4,7 +4,8 @@ import com.jaycodesx.mortgage.ratesheet.messaging.RateSheetActivatedMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import com.jaycodesx.mortgage.infrastructure.messaging.RabbitMqConsumerConfig;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Component;
 
 /**
@@ -20,7 +21,7 @@ import org.springframework.stereotype.Component;
  * directly into the local {@link RateSheetActivatedMessage} record.
  */
 @Component
-@ConditionalOnProperty(name = "app.rabbitmq.consumer.enabled", havingValue = "true")
+@ConditionalOnExpression(RabbitMqConsumerConfig.RATE_SHEET_CONSUMER_ENABLED)
 public class RateSheetActivatedConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(RateSheetActivatedConsumer.class);

@@ -10,7 +10,10 @@ import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * MCP tools exposing Harbor's mortgage pricing engine to AI agents.
@@ -23,6 +26,13 @@ import java.util.List;
  *
  * We do NOT reimplement pricing here. All the real work still lives in
  * QuotePricingService.pricePublicQuote(...). This class only translates.
+ *
+ * It does validate. The pricing engine trusts its callers: harbor-api checks a
+ * quote request before it calls pricing-service, so the engine itself will price
+ * a negative home price or an unknown program without complaint. An agent calls
+ * these tools directly, so the same checks have to run here, at the agent
+ * boundary. A rejected call throws IllegalArgumentException with every problem
+ * in one message, which the agent receives as a tool error it can read and fix.
  */
 @Service
 public class MortgagePricingTools {
@@ -48,7 +58,8 @@ public class MortgagePricingTools {
             credit data required) for a given property purchase and loan scenario.
             Returns the estimated interest rate, APR, monthly payment, cash to close,
             and a qualification tier label. Use this when a user asks what rate or
-            payment they might get for a home purchase.""")
+            payment they might get for a home purchase. All six arguments are required.
+            Invalid arguments return an error that lists each problem.""")
     public RateQuoteResult getRateQuote(
             @ToolParam(description = "Home purchase price in US dollars, e.g. 500000")
             BigDecimal homePrice,
@@ -59,19 +70,25 @@ public class MortgagePricingTools {
             @ToolParam(description = "5-digit property ZIP code, e.g. 89101")
             String zipCode,
 
-            @ToolParam(description = "Loan program: one of CONVENTIONAL, FHA, VA")
+            @ToolParam(description = "Loan program code of an active program, e.g. CONVENTIONAL, FHA, or VA. "
+                    + "Call listLoanPrograms for the current list")
             String loanProgram,
 
-            @ToolParam(description = "Property use: one of PRIMARY, SECONDARY, INVESTMENT")
+            @ToolParam(description = "Property use: one of PRIMARY_RESIDENCE, SECOND_HOME, INVESTMENT")
             String propertyUse,
 
-            @ToolParam(description = "Loan term in years, typically 15 or 30")
+            @ToolParam(description = "Loan term in years, typically 15 or 30 (1 to 40)")
             Integer termYears
     ) {
+        String program = normalize(loanProgram);
+        String use = PROPERTY_USE_ALIASES.getOrDefault(normalize(propertyUse), normalize(propertyUse));
+        String zip = zipCode == null ? "" : zipCode.trim();
+        validate(homePrice, downPayment, zip, program, use, termYears);
+
         // Map the agent's flat arguments onto our existing domain record.
         // quoteId is null: this is an anonymous public estimate, not tied to a saved quote.
         PricingScenario scenario = new PricingScenario(
-                null, homePrice, downPayment, zipCode, loanProgram, propertyUse, termYears);
+                null, homePrice, downPayment, zip, program, use, termYears);
 
         // Delegate to the REAL pricing engine (unchanged, still cached, still tested).
         QuoteDecision decision = pricingService.pricePublicQuote(scenario);
@@ -126,9 +143,62 @@ public class MortgagePricingTools {
             @ToolParam(description = "The loan program code, e.g. CONVENTIONAL, FHA, or VA")
             String programCode
     ) {
-        return productRepository.findByProgramCodeAndActiveTrue(programCode)
+        return productRepository.findByProgramCodeAndActiveTrue(normalize(programCode))
                 .map(MortgagePricingTools::toSummary)
                 .orElse(null);
+    }
+
+    private static final Pattern ZIP_CODE = Pattern.compile("\\d{5}");
+    private static final int MAX_TERM_YEARS = 40;
+    private static final List<String> PROPERTY_USES = List.of("PRIMARY_RESIDENCE", "SECOND_HOME", "INVESTMENT");
+
+    /** Shorthand an agent is likely to send, mapped to the values the engine prices on. */
+    private static final Map<String, String> PROPERTY_USE_ALIASES = Map.of(
+            "PRIMARY", "PRIMARY_RESIDENCE",
+            "SECONDARY", "SECOND_HOME",
+            "INVESTMENT_PROPERTY", "INVESTMENT");
+
+    /**
+     * The same rules harbor-api applies to a public quote request, plus one the
+     * engine cannot afford to skip here: the program must be an active one. The
+     * engine falls back to a default rate for an unknown program, which would hand
+     * an agent a confident number for a product that does not exist.
+     */
+    private void validate(BigDecimal homePrice, BigDecimal downPayment, String zip,
+                          String program, String use, Integer termYears) {
+        List<String> problems = new ArrayList<>();
+        if (homePrice == null || homePrice.signum() <= 0) {
+            problems.add("homePrice must be greater than 0");
+        }
+        if (downPayment == null || downPayment.signum() < 0) {
+            problems.add("downPayment must be 0 or more");
+        } else if (homePrice != null && homePrice.signum() > 0 && downPayment.compareTo(homePrice) >= 0) {
+            problems.add("downPayment must be less than homePrice");
+        }
+        if (!ZIP_CODE.matcher(zip).matches()) {
+            problems.add("zipCode must be 5 digits");
+        }
+        if (program.isEmpty()) {
+            problems.add("loanProgram is required");
+        } else if (productRepository.findByProgramCodeAndActiveTrue(program).isEmpty()) {
+            List<String> active = productRepository.findByActiveTrueOrderByProgramCode().stream()
+                    .map(PricingProduct::getProgramCode)
+                    .toList();
+            problems.add("loanProgram '" + program + "' is not an active program; active programs: " + active);
+        }
+        if (!PROPERTY_USES.contains(use)) {
+            problems.add("propertyUse must be one of " + PROPERTY_USES);
+        }
+        if (termYears == null || termYears < 1 || termYears > MAX_TERM_YEARS) {
+            problems.add("termYears must be between 1 and " + MAX_TERM_YEARS);
+        }
+        if (!problems.isEmpty()) {
+            throw new IllegalArgumentException("Invalid quote request: " + String.join("; ", problems));
+        }
+    }
+
+    private static String normalize(String value) {
+        return value == null ? "" : value.trim().toUpperCase();
     }
 
     private static LoanProgramSummary toSummary(PricingProduct product) {

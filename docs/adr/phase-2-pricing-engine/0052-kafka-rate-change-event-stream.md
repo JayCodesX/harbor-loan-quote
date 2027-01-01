@@ -65,8 +65,10 @@ deployment target, while exposing the identical Kafka API and client libraries
 The producer runs **alongside the existing RabbitMQ path** during the transition
 (`RateSheetService` publishes to both): RabbitMQ still drives the current
 notification flow, Kafka feeds the new consumer groups. Cutover is a config flip
-(`app.kafka.enabled=true`, `app.rabbitmq.consumer.enabled=false`), not a big-bang
-rewrite.
+(`app.kafka.enabled=true`, `app.rabbitmq.rate-sheet-consumer.enabled=false`), not a
+big-bang rewrite. The rate-sheet listener has its own switch because
+`app.rabbitmq.consumer.enabled` also controls the quote-notification listener,
+which has no Kafka equivalent and must stay on.
 
 Use **Redpanda** rather than Apache Kafka because it is a single Go binary with
 no JVM or ZooKeeper/KRaft overhead, materially lighter to operate on a small

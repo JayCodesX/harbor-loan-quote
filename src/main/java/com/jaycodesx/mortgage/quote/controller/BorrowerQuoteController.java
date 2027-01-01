@@ -65,8 +65,9 @@ public class BorrowerQuoteController {
             @RequestHeader(value = "Authorization", required = false) String authorizationHeader
     ) {
         try {
-            userTokenAuthorizationService.requireAuthenticatedUser(authorizationHeader);
-            return Mono.just(loanQuoteService.getQuote(id)
+            // Being signed in is not enough: the quote must belong to this user.
+            String userId = userTokenAuthorizationService.extractSubject(authorizationHeader);
+            return Mono.just(loanQuoteService.getQuoteForOwner(id, null, userId)
                     .map(q -> (ResponseEntity<?>) ResponseEntity.ok(q))
                     .orElseGet(() -> ResponseEntity.notFound().build()));
         } catch (IllegalArgumentException ex) {

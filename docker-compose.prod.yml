@@ -42,8 +42,12 @@ services:
     environment:
       APP_KAFKA_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
-      # Kafka SSE consumer replaces the RabbitMQ one (ADR-0052).
-      APP_RABBITMQ_CONSUMER_ENABLED: "false"
+      # Kafka carries rate changes, so only the RabbitMQ rate-sheet listener is
+      # turned off (ADR-0052). The quote-notification listener stays on: turning
+      # the whole RabbitMQ consumer off also stopped live quote updates.
+      # When switching an existing deployment, delete the old rate-sheet.activated
+      # queue once: it stays bound but is no longer read.
+      APP_RABBITMQ_RATE_SHEET_CONSUMER_ENABLED: "false"
       OTLP_TRACING_ENDPOINT: http://otel-lgtm:4318/v1/traces
       MANAGEMENT_TRACING_SAMPLING: "0.1"
     depends_on:
