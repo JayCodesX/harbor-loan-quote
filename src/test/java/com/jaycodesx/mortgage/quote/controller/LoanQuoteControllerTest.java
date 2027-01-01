@@ -139,11 +139,13 @@ class LoanQuoteControllerTest {
                 "Prime", "next", null, null, null,
                 java.util.List.of(), null, null, java.util.List.of(), null
         );
-        when(loanQuoteService.refineQuote(1L, "session-1", request, "unknown", null)).thenReturn(responseDto);
+        // The signed-in caller is passed down so the service can check the quote is theirs.
+        when(userTokenAuthorizationService.extractSubject("Bearer token")).thenReturn("owner@example.com");
+        when(loanQuoteService.refineQuote(1L, "session-1", "owner@example.com", request, "unknown", null)).thenReturn(responseDto);
 
         assertThat(loanQuoteController.refineQuote(1L, "Bearer token", "session-1", null, null, request).block().getStatusCode()).isEqualTo(HttpStatus.OK);
 
-        when(loanQuoteService.refineQuote(2L, "session-1", request, "unknown", null)).thenThrow(new IllegalArgumentException("not found"));
+        when(loanQuoteService.refineQuote(2L, "session-1", "owner@example.com", request, "unknown", null)).thenThrow(new IllegalArgumentException("not found"));
         assertThat(loanQuoteController.refineQuote(2L, "Bearer token", "session-1", null, null, request).block().getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 

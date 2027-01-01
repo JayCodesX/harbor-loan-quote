@@ -215,7 +215,7 @@ class LoanQuoteServiceTest {
         );
         when(pricingServiceClient.calculate(any(QuoteCalculationRequestDto.class))).thenReturn(pricingResult);
 
-        LoanQuoteResponseDto response = loanQuoteService.refineQuote(5L, "session-5", request);
+        LoanQuoteResponseDto response = loanQuoteService.refineQuote(5L, "session-5", null, request);
 
         assertThat(response.processingStatus()).isEqualTo("COMPLETED");
         // Lead capture now happens inline in harbor-api; the service overwrites the pricing-service
