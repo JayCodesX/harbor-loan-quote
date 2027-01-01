@@ -25,10 +25,14 @@ ingress:
   - hostname: www.oraroute.com
     service: http://edge-tunnel:80
 
-  # The agent-facing MCP server on its own subdomain, straight to pricing-service.
-  # Its own auth applies: the MCP gateway (API key + rate limit, ADR-0053) guards
-  # /sse and /mcp/**, and /internal/admin/** requires the RSA service token.
+  # The agent-facing MCP server on its own subdomain. Only the two MCP paths are
+  # routed: /sse and /mcp/**, which the MCP gateway guards with an API key and a
+  # rate limit (ADR-0053). Every other pricing-service path (/internal/**,
+  # /actuator/**) falls through to the 404 below and is never public.
+  # Check a URL against these rules with:
+  #   cloudflared tunnel --config cloudflared/config.yml ingress rule https://pricing.oraroute.com/sse
   - hostname: pricing.oraroute.com
+    path: ^/(sse|mcp/.*)$
     service: http://pricing-service:8084
 
   # Optional: Grafana (traces/metrics). Put it behind Cloudflare Access before

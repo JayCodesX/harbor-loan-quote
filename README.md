@@ -56,7 +56,7 @@ Checked end to end on 2026-12-31 against a fresh clone.
 - Product terms and investor markup are versioned by effective time. A new version changes eligibility or cost from its effective time onward, and a quote priced earlier still names the version it was priced under.
 
 **Works when switched on:**
-- **MCP:** the three tools, the API-key check and the per-key rate limit. It is reachable only inside the Docker network; no compose file publishes the port or routes to it yet.
+- **MCP:** the three tools, the API-key check and the per-key rate limit. It is reachable only inside the Docker network: no compose file publishes the port. The Cloudflare Tunnel example (`cloudflared/config.example.yml`) routes only the two MCP paths, `/sse` and `/mcp/**`, on their own hostname, and no other pricing-service path.
 - **Kafka stream:** topic, both consumer groups, audit rows and browser alerts (`APP_KAFKA_ENABLED=true`).
 - **Tracing:** traces from pricing-service and notification-service, including one that follows a rate-sheet activation through Kafka into the consumers. harbor-api is not instrumented yet, so no trace covers a borrower request from the edge.
 
@@ -259,7 +259,7 @@ The SQS adapter and LocalStack container exist behind the `integration` profile.
 - **Results:** `getRateQuote` returns the same options the web app shows: one per product the scenario qualifies for, each with its investor, rate, payment, cash to close, markup, pros and cons, plus the suggested option and its reason. Products that were not offered come back with the reason. `listLoanPrograms` returns one entry per investor and term.
 - **Input checks:** `getRateQuote` applies the same rules as the public quote API (positive price, down payment below the price, 5-digit ZIP, term of 1 to 40 years) and also requires an active loan program offered at the requested term. A bad call returns a tool error that lists every problem, so an agent never receives a quote for an invalid request.
 - **Config:** `HARBOR_MCP_ENABLED`, `HARBOR_MCP_API_KEYS`, `HARBOR_MCP_RPM`
-- **Reach:** pricing-service listens on the Docker network only. To call the tools from the host, publish port 8084 yourself or run pricing-service with `mvn spring-boot:run`, as the client demo does.
+- **Reach:** pricing-service listens on the Docker network only. To call the tools from the host, publish port 8084 yourself or run pricing-service with `mvn spring-boot:run`, as the client demo does. In the tunnel deployment only `/sse` and `/mcp/**` are routed to pricing-service; its `/internal/**` and `/actuator/**` paths are not public.
 
 A **provider-agnostic client demo** ([`mcp-client-demo/`](./mcp-client-demo), [ADR-0054](./docs/adr/phase-4-ai-integration/0054-mcp-client-agent-demo.md)) lets any OpenAI-compatible model (Ollama, OpenAI, Groq, …) discover the tools and call them to answer a natural-language mortgage question:
 
