@@ -1,4 +1,5 @@
 import BorrowerShell from './BorrowerShell'
+import QuoteOptions from './QuoteOptions'
 import './BorrowerStyles.css'
 
 export default function QuoteMatches({
@@ -16,6 +17,8 @@ export default function QuoteMatches({
           <h1>Your refined matches are ready</h1>
           <p>Based on your full profile, here are lender and agent options likely to close smoothly.</p>
         </section>
+
+        <QuoteOptions quote={quoteResult} capturedProductId={quoteResult?.lead?.productId} />
 
         <section className="borrower-v3-grid-2">
           <article className="borrower-v3-card borrower-v3-panel">
