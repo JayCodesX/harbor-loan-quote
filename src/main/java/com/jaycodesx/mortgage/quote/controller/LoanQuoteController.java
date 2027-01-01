@@ -124,9 +124,10 @@ public class LoanQuoteController {
             @Valid @RequestBody QuoteRefinementRequestDto request
     ) {
         try {
-            userTokenAuthorizationService.requireAuthenticatedUser(authorizationHeader);
+            // The service checks that this caller owns the quote, by account or by session.
+            String userId = userTokenAuthorizationService.extractSubject(authorizationHeader);
             String ipAddress = resolveIpAddress(forwardedFor);
-            LoanQuoteResponseDto refinedQuote = loanQuoteService.refineQuote(id, sessionId, request, ipAddress, userAgent);
+            LoanQuoteResponseDto refinedQuote = loanQuoteService.refineQuote(id, sessionId, userId, request, ipAddress, userAgent);
             return Mono.just(ResponseEntity.ok(refinedQuote));
         } catch (IllegalArgumentException ex) {
             HttpStatus status = ex.getMessage().contains("token") ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST;

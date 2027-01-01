@@ -53,6 +53,14 @@ async function waitForHealth() {
 }
 
 async function main() {
+  // The seeded local admin has no built-in password: it is whatever APP_SEED_ADMIN_PASSWORD
+  // was when the stack first started.
+  const adminEmail = process.env.E2E_ADMIN_EMAIL || "admin@jaycodesx.dev";
+  const adminPassword = process.env.E2E_ADMIN_PASSWORD || process.env.APP_SEED_ADMIN_PASSWORD;
+  if (!adminPassword) {
+    throw new Error("Set E2E_ADMIN_PASSWORD (or APP_SEED_ADMIN_PASSWORD) to the seeded admin password.");
+  }
+
   const health = await waitForHealth();
 
   const loginResponse = await request("/api/auth/login", {
@@ -61,8 +69,8 @@ async function main() {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      email: "admin@jaycodesx.dev",
-      password: "StrongPass123!",
+      email: adminEmail,
+      password: adminPassword,
     }),
   });
 

@@ -26,7 +26,7 @@ public class DirectoryLocationSeeder {
 
     @Bean
     @Order(1)
-    @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true")
     CommandLineRunner seedLocations(
             DirectoryLocationRepository repository,
             DirectoryCacheService cacheService,

@@ -53,6 +53,7 @@ Checked end to end on 2026-12-31 against a fresh clone.
 - **The web apps call four endpoints that do not exist yet:** `/auth/refresh`, `/auth/logout`, `/legal/policies` and `/admin/reports/export`.
 - **The admin dashboard's "Operational highlights"** panel is placeholder text.
 - **The cloud deploy kit and the SQS profile** are not covered by automated checks.
+- **Not hardened for production.** There is no account lockout after failed sign-ins, passwords only need 8 characters, every service connects to MySQL as root, the containers run as root, and consent records and funnel metrics accept requests with no sign-in.
 
 ## Tech Stack
 **Backend:** Java 17/21, Spring Boot, Spring AI (MCP), MyBatis · **Data:** MySQL, Redis · **Messaging:** RabbitMQ (work queues), with Kafka/Redpanda (event stream) as an option, via a broker-agnostic transport · **Observability:** OpenTelemetry, Grafana (Tempo/Loki/Prometheus) · **AI:** Model Context Protocol, any OpenAI-compatible LLM (Ollama, OpenAI, …) · **Auth:** JWT, API keys, OIDC/Keycloak (experimental) · **Frontend:** React, Vite · **Infra:** Docker Compose, Nginx, Cloudflare Tunnel, Oracle Cloud, Jenkins CI
@@ -254,6 +255,14 @@ Required OIDC settings:
 - `APP_USER_TOKEN_AUDIENCE=mortgage-loan-api-web`
 - `APP_USER_TOKEN_JWK_SET_URI=http://keycloak:8080/realms/mortgage-loan-api/protocol/openid-connect/certs`
 
+### Who can reach what
+- **A quote** can be read, and refined into a lead, only by its owner: the account it is attached to, or the browser session that created it while it has no account yet. Refining never moves a quote to another session or account. Anyone else gets the same answer as for a quote that does not exist.
+- **Borrower records and saved loans** are staff data. Every `/borrowers` endpoint and `POST /loans`, `GET /loans/{id}` and `GET /loans/{id}/amortization` need an admin token. The two calculators stay public.
+- **Admin endpoints** need the admin role.
+
+### Seeded accounts
+The admin and user accounts used for local development are created only when `APP_SEED_ENABLED=true`, and `docker-compose.prod.yml` sets it to `false`. They have no built-in password. Earlier versions created them with one fixed password that is in this repository's history; on every start the api now checks for that password on those two accounts and, if it finds it, replaces it with a random one so it cannot be used.
+
 ### Service-to-service authentication
 Internal services use service JWTs with issuer, audience, scope, and type validation.
 
@@ -312,6 +321,8 @@ cp .env.example .env                # then fill it in, following the comments at
 ```
 
 `.env` needs five random secrets and one RSA key pair; `.env.example` has the exact `openssl` commands. Without them pricing-service and notification-service stop at startup.
+
+`.env` also decides whether the stack seeds demo data and two local accounts. Seeding is off unless `APP_SEED_ENABLED=true`, and the accounts have no built-in password: set `APP_SEED_ADMIN_PASSWORD` and `APP_SEED_USER_PASSWORD` to passwords of your own. If you leave one empty, a random password is generated and printed once in the api log when the account is created.
 
 ### Default stack (full 3-service RabbitMQ stack)
 ```bash
@@ -373,6 +384,8 @@ docker compose down
 
 The local certificate is self-signed, so the browser will warn the first time.
 
+With seeding on, sign in to the admin app as `admin@jaycodesx.dev` and to the borrower app as `jay@jaycodesx.dev`, each with the password you set in `.env`.
+
 ## Testing
 
 ### Backend tests
@@ -398,7 +411,7 @@ npm install
 npx playwright install chromium
 ```
 
-The admin tests sign in as the seeded local admin. Set `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` and `E2E_BASE_URL` to point the suite at another environment.
+The admin tests sign in as the seeded local admin. Its password is not in the repository, so set `E2E_ADMIN_PASSWORD` to the value you gave `APP_SEED_ADMIN_PASSWORD`. Set `E2E_ADMIN_EMAIL` and `E2E_BASE_URL` as well to point the suite at another environment.
 
 Run against the full integration stack:
 ```bash

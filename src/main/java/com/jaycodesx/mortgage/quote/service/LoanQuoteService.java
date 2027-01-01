@@ -139,12 +139,24 @@ public class LoanQuoteService {
                 ));
     }
 
-    private static boolean matches(String presented, String stored) {
-        return presented != null && !presented.isBlank() && presented.equals(stored);
+    /**
+     * Who may refine a quote. Refining captures a lead in the caller's name, so being signed in
+     * is not enough, and neither is knowing the id.
+     * <ul>
+     *   <li>A quote attached to an account is refined only by that account.</li>
+     *   <li>A quote not attached to any account yet is refined only from the browser session
+     *       that created it.</li>
+     * </ul>
+     */
+    private static boolean mayRefine(LoanQuote quote, String sessionId, String userId) {
+        if (quote.getUserId() != null && !quote.getUserId().isBlank()) {
+            return matches(userId, quote.getUserId());
+        }
+        return matches(sessionId, quote.getSessionId());
     }
 
-    public LoanQuoteResponseDto refineQuote(Long id, QuoteRefinementRequestDto request) {
-        return refineQuote(id, null, request);
+    private static boolean matches(String presented, String stored) {
+        return presented != null && !presented.isBlank() && presented.equals(stored);
     }
 
     @Transactional
@@ -191,27 +203,27 @@ public class LoanQuoteService {
         return refineQuote(id, sessionId, null, request, null, null);
     }
 
-    // TODO: the pricing-service HTTP call currently runs inside this transaction — for production,
-    // move the HTTP call outside the transaction boundary to avoid holding a DB connection across a
-    // network round-trip. Consider splitting into pre-tx flush, external call, then new tx for write-back.
-    @Transactional
-    public LoanQuoteResponseDto refineQuote(Long id, String sessionId, QuoteRefinementRequestDto request,
-                                             String ipAddress, String userAgent) {
-        return refineQuote(id, sessionId, null, request, ipAddress, userAgent);
-    }
-
     @Transactional
     public LoanQuoteResponseDto refineQuote(Long id, String sessionId, String userId, QuoteRefinementRequestDto request) {
         return refineQuote(id, sessionId, userId, request, null, null);
     }
 
-    private LoanQuoteResponseDto refineQuote(Long id, String sessionId, String userId,
-                                              QuoteRefinementRequestDto request,
-                                              String ipAddress, String userAgent) {
+    // TODO: the pricing-service HTTP call currently runs inside this transaction — for production,
+    // move the HTTP call outside the transaction boundary to avoid holding a DB connection across a
+    // network round-trip. Consider splitting into pre-tx flush, external call, then new tx for write-back.
+    @Transactional
+    public LoanQuoteResponseDto refineQuote(Long id, String sessionId, String userId,
+                                             QuoteRefinementRequestDto request,
+                                             String ipAddress, String userAgent) {
+        // The same answer for a quote that does not exist and a quote that is not the
+        // caller's, so an id cannot be probed.
         LoanQuote quote = loanQuoteRepository.findById(id)
+                .filter(found -> mayRefine(found, sessionId, userId))
                 .orElseThrow(() -> new IllegalArgumentException("Quote not found for id: " + id));
 
-        String resolvedSessionId = quoteSessionService.resolveSessionId(sessionId != null ? sessionId : quote.getSessionId());
+        // Refining never moves a quote: it stays with the session that created it.
+        String resolvedSessionId = quoteSessionService.resolveSessionId(
+                quote.getSessionId() != null && !quote.getSessionId().isBlank() ? quote.getSessionId() : sessionId);
         String fingerprint = quoteSessionService.fingerprintRefinedQuote(resolvedSessionId, id, request);
         Optional<Long> existingQuoteId = quoteSessionService.findQuoteId(fingerprint);
         if (existingQuoteId.isPresent() && existingQuoteId.get().equals(id)) {
@@ -223,7 +235,9 @@ public class LoanQuoteService {
         }
 
         quote.setSessionId(resolvedSessionId);
-        if (userId != null) {
+        // A quote nobody has claimed yet is attached to the account refining it from its own
+        // session. A quote that already has an account keeps it.
+        if (userId != null && quote.getUserId() == null) {
             quote.setUserId(userId);
         }
         quote.setRequestFingerprint(fingerprint);
