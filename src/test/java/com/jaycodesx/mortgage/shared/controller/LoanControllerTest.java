@@ -62,8 +62,8 @@ class LoanControllerTest {
         when(loanService.findById(1L)).thenReturn(Optional.of(loan));
         when(loanService.findById(99L)).thenReturn(Optional.empty());
 
-        assertThat(loanController.getLoanById(1L).block().getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(loanController.getLoanById(99L).block().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(loanController.getLoanById("Bearer token", 1L).block().getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(loanController.getLoanById("Bearer token", 99L).block().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     @Test
@@ -72,8 +72,8 @@ class LoanControllerTest {
         when(loanService.buildAmortization(1L)).thenReturn(dto);
         when(loanService.buildAmortization(9L)).thenThrow(new IllegalArgumentException("Loan not found"));
 
-        assertThat(loanController.getAmortization(1L).block().getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(loanController.getAmortization(9L).block().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(loanController.getAmortization("Bearer token", 1L).block().getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(loanController.getAmortization("Bearer token", 9L).block().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     @Test
