@@ -2,23 +2,62 @@
 
 [![CI](https://github.com/JayCodesX/harbor-loan-quote/actions/workflows/ci.yml/badge.svg)](https://github.com/JayCodesX/harbor-loan-quote/actions/workflows/ci.yml)
 
-Mortgage quote and lead-generation platform: a borrower-facing React app, a separate admin app, an Nginx edge, and Spring Boot services — extended with an **AI-agent tool layer (MCP)**, a **Kafka event stream**, **distributed tracing**, and a **one-command cloud deploy**.
+Mortgage quote and lead-generation platform: a borrower-facing React app, a separate admin app, an Nginx edge, and three Spring Boot services. A borrower gets a rate estimate, signs up, refines it with their own details and becomes a lead. An admin console shows the funnel and manages pricing.
+
+## Screenshots
+
+Captured from the local stack on 2026-12-31.
+
+| Borrower: quick quote | Borrower: quote result |
+|---|---|
+| ![Borrower home page with the quick quote form](./docs/screenshots/borrower-home.png) | ![Initial quote result with the estimated payment breakdown](./docs/screenshots/borrower-quote.png) |
+
+| Admin: pricing products and rate sheets | Admin: lender directory |
+|---|---|
+| ![Admin pricing screen listing active products](./docs/screenshots/admin-pricing.png) | ![Admin lender directory for a county](./docs/screenshots/admin-lenders.png) |
+
+**AI-agent tools (MCP), experimental.** A real session against pricing-service: a request with no API key is refused, a keyed agent discovers the three tools and gets a quote, and an invalid request comes back as a tool error that names every problem.
+
+![MCP session: key check, tool discovery, a rate quote, and a rejected invalid request](./docs/screenshots/mcp-session.png)
 
 ## Highlights
-- **Three-service backend** — harbor-api owns loan quotes, auth, borrowers, leads, and admin in-process; pricing-service runs the pricing engine; notification-service delivers SSE updates. Domain-per-service with no cross-service table access.
-- **AI-agent integration (MCP)** — pricing-service exposes its engine to LLM agents as discoverable, typed **Model Context Protocol** tools via Spring AI ([ADR-0051](./docs/adr/phase-4-ai-integration/0051-expose-pricing-via-mcp.md)), secured with API-key auth + Bucket4j rate limiting at the agent boundary ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md)). A [provider-agnostic client demo](./mcp-client-demo) drives it with any OpenAI-compatible model ([ADR-0054](./docs/adr/phase-4-ai-integration/0054-mcp-client-agent-demo.md)).
-- **Event streaming (Kafka / Redpanda)** — rate-sheet activations fan out over a Kafka event stream to independent, replayable consumer groups (audit + SSE push), complementing RabbitMQ for work queues ([ADR-0052](./docs/adr/phase-2-pricing-engine/0052-kafka-rate-change-event-stream.md)).
-- **Observability** — OpenTelemetry → Grafana (Tempo/Loki/Prometheus) with a single otel-lgtm container; one trace spans agent → MCP → pricing → DB, and rate-sheet → Kafka → consumers across services ([ADR-0030](./docs/adr/phase-3-scale-and-operations/0030-observability-strategy.md)).
-- **RabbitMQ async messaging** — harbor-api and pricing-service publish to topic exchanges; notification-service consumes and pushes SSE. Built on a broker-agnostic transport abstraction ([ADR-0007](./docs/adr/phase-1-foundation/0007-messaging-transport-abstraction.md), [ADR-0050](./docs/adr/phase-2-pricing-engine/0050-message-broker-selection.md)).
-- **Pluggable security** — self-issued HMAC JWTs or OIDC (Keycloak), plus service-to-service JWTs validated on issuer/audience/scope/type.
-- **Cloud deploy kit** — full stack on one Oracle Always-Free ARM instance behind an outbound Cloudflare Tunnel (no inbound ports), via a prod compose override + runbook ([ADR-0055](./docs/adr/phase-3-scale-and-operations/0055-oracle-cloud-cloudflare-tunnel-deployment.md)).
-- **Tested** — JUnit unit tests plus **Testcontainers integration tests** (real Redpanda + MySQL) across the services, frontend unit tests, and a Playwright E2E suite in CI.
-- **Decision-driven** — 56 [ADRs](./docs/adr) capture the design reasoning behind the system.
+
+### Core (runs by default, covered by tests)
+- **Three-service backend:** harbor-api owns loan quotes, auth, borrowers, leads, and admin in-process; pricing-service runs the pricing engine; notification-service delivers SSE updates. Each service owns its own schema, with no cross-service table access. The move from six services to three is written up in the [ADRs](./docs/adr).
+- **RabbitMQ async messaging:** harbor-api and pricing-service publish to topic exchanges; notification-service consumes and pushes SSE. Built on a broker-agnostic transport abstraction ([ADR-0007](./docs/adr/phase-1-foundation/0007-messaging-transport-abstraction.md), [ADR-0050](./docs/adr/phase-2-pricing-engine/0050-message-broker-selection.md)).
+- **Security:** self-issued JWTs for users, role checks for admin endpoints, and service-to-service JWTs validated on issuer, audience, scope and type. A quote is readable only by the session or user that owns it.
+- **Tested:** JUnit unit tests and Testcontainers integration tests (real MySQL and Redpanda) across the three services, frontend unit tests, and a Playwright end-to-end suite. GitHub Actions runs the JUnit and frontend suites on every push and pull request.
+- **Decision-driven:** 56 [ADRs](./docs/adr) capture the design reasoning behind the system.
+
+### Experimental (off by default, see [Status](#status-and-known-limits))
+- **AI-agent tools (MCP):** pricing-service exposes its engine to LLM agents as typed **Model Context Protocol** tools via Spring AI ([ADR-0051](./docs/adr/phase-4-ai-integration/0051-expose-pricing-via-mcp.md)), behind API-key auth and per-key rate limiting ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md)). A [client demo](./mcp-client-demo) drives it with any OpenAI-compatible model ([ADR-0054](./docs/adr/phase-4-ai-integration/0054-mcp-client-agent-demo.md)).
+- **Event streaming (Kafka / Redpanda):** rate-sheet activations fan out to two independent consumer groups (audit and SSE push), alongside RabbitMQ for work queues ([ADR-0052](./docs/adr/phase-2-pricing-engine/0052-kafka-rate-change-event-stream.md)).
+- **Tracing:** pricing-service and notification-service export OpenTelemetry traces to a local Grafana stack ([ADR-0030](./docs/adr/phase-3-scale-and-operations/0030-observability-strategy.md)).
+- **OIDC sign-in (Keycloak)** and a **cloud deploy kit** for Oracle Cloud behind a Cloudflare Tunnel ([ADR-0055](./docs/adr/phase-3-scale-and-operations/0055-oracle-cloud-cloudflare-tunnel-deployment.md)).
+
+## Status And Known Limits
+
+Checked end to end on 2026-12-31 against a fresh clone.
+
+**Works by default:** public quotes with duplicate-request detection, sign-up and login, role checks, signed-in quote refinement and lead capture, live quote updates and rate-sheet alerts over RabbitMQ, calculators, the lender and agent directory, and the admin console.
+
+**Works when switched on:**
+- **MCP:** the three tools, the API-key check and the per-key rate limit. It is reachable only inside the Docker network; no compose file publishes the port or routes to it yet.
+- **Kafka stream:** topic, both consumer groups, audit rows and browser alerts (`APP_KAFKA_ENABLED=true`).
+- **Tracing:** traces from pricing-service and notification-service, including one that follows a rate-sheet activation through Kafka into the consumers. harbor-api is not instrumented yet, so no trace covers a borrower request from the edge.
+
+**Not working or not connected yet:**
+- **Published rate sheets do not change quotes.** Publishing stores the sheet, writes the audit row and alerts browsers, but the pricing engine still prices from product base rates and adjustment rules. The LLPA evaluator ([ADR-0020](./docs/adr/phase-2-pricing-engine/0020-llpa-modeling-approach.md)) is built and unit-tested but not called.
+- **Keycloak sign-in** does not work as documented below. The realm name and users in this README do not match the imported realm file.
+- **Dead-letter handling** is not wired. `DeadLetterQueuePublisher` exists but nothing calls it, and the `dlq-*.sh` scripts target the optional SQS profile only.
+- **The web apps call four endpoints that do not exist yet:** `/auth/refresh`, `/auth/logout`, `/legal/policies` and `/admin/reports/export`.
+- **The admin dashboard's "Operational highlights"** panel is placeholder text.
+- **The cloud deploy kit and the SQS profile** are not covered by automated checks.
 
 ## Tech Stack
-**Backend:** Java 17/21, Spring Boot, Spring AI (MCP), MyBatis · **Data:** MySQL, Redis · **Messaging:** RabbitMQ (work queues) + Kafka/Redpanda (event stream), via a broker-agnostic transport · **Observability:** OpenTelemetry, Grafana (Tempo/Loki/Prometheus) · **AI:** Model Context Protocol, any OpenAI-compatible LLM (Ollama, OpenAI, …) · **Auth:** JWT, OIDC/Keycloak, API keys · **Frontend:** React, Vite · **Infra:** Docker Compose, Nginx, Cloudflare Tunnel, Oracle Cloud, Jenkins CI
+**Backend:** Java 17/21, Spring Boot, Spring AI (MCP), MyBatis · **Data:** MySQL, Redis · **Messaging:** RabbitMQ (work queues), with Kafka/Redpanda (event stream) as an option, via a broker-agnostic transport · **Observability:** OpenTelemetry, Grafana (Tempo/Loki/Prometheus) · **AI:** Model Context Protocol, any OpenAI-compatible LLM (Ollama, OpenAI, …) · **Auth:** JWT, API keys, OIDC/Keycloak (experimental) · **Frontend:** React, Vite · **Infra:** Docker Compose, Nginx, Cloudflare Tunnel, Oracle Cloud, Jenkins CI
 
-> Note: this is a personal portfolio project demonstrating backend and distributed-systems **architecture and design reasoning**. The full stack runs with a single `docker compose up`. All credentials in the repo are clearly-labeled local-development placeholders.
+> Note: this is a personal portfolio project demonstrating backend and distributed-systems **architecture and design reasoning**. After a one-time setup (local TLS certificates and a `.env` file, see [Local Run Modes](#local-run-modes)), the full stack runs with `docker compose up -d --build`. All credentials in the repo are clearly-labeled local-development placeholders.
 
 Additional docs:
 - [Architecture overview](./docs/architecture.md)
@@ -39,7 +78,7 @@ Additional docs:
 - `mysql`: relational persistence
 - `redis`: session state, dedupe state, cache support, metrics counters, notification snapshots
 - `cloudflared` *(prod only)*: outbound Cloudflare Tunnel for the cloud deploy
-- `localstack` *(optional — `integration` profile)*: local SQS emulation for the Phase-3 adapter path
+- `localstack` *(optional, `integration` profile)*: local SQS emulation for the Phase-3 adapter path
 
 ## Architecture
 ```mermaid
@@ -76,9 +115,9 @@ flowchart LR
 5. If an authenticated user refines the quote, `harbor-api` captures the lead in-process.
 6. `harbor-api` publishes a quote notification snapshot to the `quote.notification.events` RabbitMQ exchange (routing key `QUOTE_NOTIFICATION_SNAPSHOT`).
 7. `notification-service` consumes from queue `quote.notification.snapshot`, stores the snapshot in Redis, and pushes an SSE update to the frontend.
-8. When a rate sheet is activated, `pricing-service` publishes it two ways: `RATE_SHEET_ACTIVATED` to RabbitMQ (existing notification flow), and to the `pricing.rate-sheet.activated` **Kafka** topic, which fans out to independent consumer groups — `rate-change-audit` (durable, replayable audit log) and `rate-change-sse` (SSE broadcast). Cache eviction stays in-process at the write site.
+8. When a rate sheet is activated, `pricing-service` publishes `RATE_SHEET_ACTIVATED` to RabbitMQ (the default notification flow). With `APP_KAFKA_ENABLED=true` it also publishes to the `pricing.rate-sheet.activated` **Kafka** topic, which fans out to independent consumer groups: `rate-change-audit` (durable, replayable audit log) and `rate-change-sse` (SSE broadcast). Cache eviction stays in-process at the write site.
 9. `admin-web` reads aggregated metrics through `harbor-api`.
-10. **AI agents** call `pricing-service` directly over MCP: they discover the typed tools (`getRateQuote`, `listLoanPrograms`, `getLoanProgramDetails`), call them through the API-key + rate-limited gateway, and get real quotes from the same engine — no reimplementation, no hallucinated numbers.
+10. With MCP switched on, **AI agents** call `pricing-service` directly over MCP: they discover the typed tools (`getRateQuote`, `listLoanPrograms`, `getLoanProgramDetails`), call them through the API-key + rate-limited gateway, and get real quotes from the same engine, with no reimplementation and no made-up numbers.
 
 ## Service Boundaries
 
@@ -120,13 +159,13 @@ Owns:
 - `pricing-service` → `mortgage_pricing`
 - `notification-service` → Redis only
 
-Each service owns its own database schema — no cross-service table access.
+Each service owns its own database schema, with no cross-service table access.
 
 ## Messaging Topology
 
-> **Two brokers, each for its pattern** ([ADR-0050](./docs/adr/phase-2-pricing-engine/0050-message-broker-selection.md), [ADR-0052](./docs/adr/phase-2-pricing-engine/0052-kafka-rate-change-event-stream.md)): **RabbitMQ** for point-to-point work queues (via the broker-agnostic transport, [ADR-0007](./docs/adr/phase-1-foundation/0007-messaging-transport-abstraction.md)); **Kafka/Redpanda** for the rate-change *event stream* that needs multiple independent consumers with retention and replay. SQS/LocalStack is the optional Phase-3 adapter path (`integration` profile). Lead processing is in-process (ADR-0003) — no lead queues.
+> **Two brokers, each for its pattern** ([ADR-0050](./docs/adr/phase-2-pricing-engine/0050-message-broker-selection.md), [ADR-0052](./docs/adr/phase-2-pricing-engine/0052-kafka-rate-change-event-stream.md)): **RabbitMQ** for point-to-point work queues (via the broker-agnostic transport, [ADR-0007](./docs/adr/phase-1-foundation/0007-messaging-transport-abstraction.md)); **Kafka/Redpanda** for the rate-change *event stream* that needs multiple independent consumers with retention and replay. SQS/LocalStack is the optional Phase-3 adapter path (`integration` profile). Lead processing is in-process (ADR-0003), so there are no lead queues.
 
-### Flow A — Quote notification (harbor-api → notification-service, RabbitMQ)
+### Flow A: Quote notification (harbor-api → notification-service, RabbitMQ)
 
 | Component | Name |
 |---|---|
@@ -134,7 +173,7 @@ Each service owns its own database schema — no cross-service table access.
 | Routing key | `QUOTE_NOTIFICATION_SNAPSHOT` |
 | Queue | `quote.notification.snapshot` |
 
-### Flow B — Rate-sheet activation (pricing-service → RabbitMQ, existing)
+### Flow B: Rate-sheet activation (pricing-service → RabbitMQ, existing)
 
 | Component | Name |
 |---|---|
@@ -142,7 +181,7 @@ Each service owns its own database schema — no cross-service table access.
 | Routing key | `RATE_SHEET_ACTIVATED` |
 | Queue | `rate-sheet.activated` |
 
-### Flow C — Rate-change event stream (pricing-service → Kafka, [ADR-0052](./docs/adr/phase-2-pricing-engine/0052-kafka-rate-change-event-stream.md))
+### Flow C: Rate-change event stream (pricing-service → Kafka, [ADR-0052](./docs/adr/phase-2-pricing-engine/0052-kafka-rate-change-event-stream.md))
 
 | Component | Name |
 |---|---|
@@ -150,7 +189,7 @@ Each service owns its own database schema — no cross-service table access.
 | Consumer group | `rate-change-audit` (pricing-service) → durable `rate_change_audit` table, reads from earliest (replay) |
 | Consumer group | `rate-change-sse` (notification-service) → SSE broadcast, reads from latest |
 
-Audit consumers are idempotent (unique `rate_sheet_id`), so at-least-once redelivery and offset replay are safe. Cache invalidation is deliberately **not** a Kafka consumer — it stays synchronous at the write site because the cache is shared Redis.
+Audit consumers are idempotent (unique `rate_sheet_id`), so at-least-once redelivery and offset replay are safe. Cache invalidation is deliberately **not** a Kafka consumer: it stays synchronous at the write site because the cache is shared Redis.
 
 ### Message contract hardening
 All asynchronous message payloads carry:
@@ -160,19 +199,22 @@ All asynchronous message payloads carry:
 Consumers:
 - reject unsupported schema versions
 - dedupe deliveries on `messageId`
-- publish poison messages to DLQs when processing fails
+
+Poison messages are not routed to a dead-letter queue yet (see [Status](#status-and-known-limits)).
 
 ### SQS / LocalStack (Phase-3 path)
 The SQS adapter and LocalStack container exist behind the `integration` profile. The queues provisioned by `localstack/init/01-create-queues.sh` are the Phase-3 targets. Use the `dlq-*.sh` scripts against that path only.
 
 ## AI Agent Integration (MCP)
 
-`pricing-service` exposes its pricing engine to AI agents over the **Model Context Protocol** using Spring AI ([ADR-0051](./docs/adr/phase-4-ai-integration/0051-expose-pricing-via-mcp.md)). Business capabilities are thin `@Tool` adapters over the existing `QuotePricingService` — the agent contract is decoupled from internals; no pricing logic is reimplemented.
+`pricing-service` exposes its pricing engine to AI agents over the **Model Context Protocol** using Spring AI ([ADR-0051](./docs/adr/phase-4-ai-integration/0051-expose-pricing-via-mcp.md)). Business capabilities are thin `@Tool` adapters over the existing `QuotePricingService`, so the agent contract is decoupled from internals; no pricing logic is reimplemented.
 
 - **Tools:** `getRateQuote`, `listLoanPrograms`, `getLoanProgramDetails`
 - **Transport:** SSE over Spring MVC (`GET /sse`, `POST /mcp/message`)
-- **Security ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md)):** a scoped filter on `/sse` + `/mcp/**` enforces API-key auth (`X-API-Key`) then per-key Bucket4j rate limiting — before any request reaches the DB or cache
+- **Security ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md)):** a scoped filter on `/sse` + `/mcp/**` enforces API-key auth (`X-API-Key`) then per-key Bucket4j rate limiting, before any request reaches the DB or cache
+- **Input checks:** `getRateQuote` applies the same rules as the public quote API (positive price, down payment below the price, 5-digit ZIP, term of 1 to 40 years) and also requires an active loan program. A bad call returns a tool error that lists every problem, so an agent never receives a quote for an invalid request.
 - **Config:** `HARBOR_MCP_ENABLED`, `HARBOR_MCP_API_KEYS`, `HARBOR_MCP_RPM`
+- **Reach:** pricing-service listens on the Docker network only. To call the tools from the host, publish port 8084 yourself or run pricing-service with `mvn spring-boot:run`, as the client demo does.
 
 A **provider-agnostic client demo** ([`mcp-client-demo/`](./mcp-client-demo), [ADR-0054](./docs/adr/phase-4-ai-integration/0054-mcp-client-agent-demo.md)) lets any OpenAI-compatible model (Ollama, OpenAI, Groq, …) discover the tools and call them to answer a natural-language mortgage question:
 
@@ -183,13 +225,13 @@ python3 harbor_agent_demo.py "What rate could I get on a $500k home, $100k down,
 
 ## Observability
 
-Distributed tracing via **OpenTelemetry → Grafana** ([ADR-0030](./docs/adr/phase-3-scale-and-operations/0030-observability-strategy.md)). Services emit vendor-neutral OTLP; the backend is a single `grafana/otel-lgtm` container (Tempo/Loki/Prometheus). Kafka trace context propagates over message headers, so a rate-sheet activation is **one trace** from HTTP → JDBC → Kafka → the audit + SSE consumers across services. Grafana UI at `http://localhost:3000`.
+Distributed tracing via **OpenTelemetry → Grafana** ([ADR-0030](./docs/adr/phase-3-scale-and-operations/0030-observability-strategy.md)). pricing-service and notification-service emit vendor-neutral OTLP to a single `grafana/otel-lgtm` container (Tempo/Loki/Prometheus). Kafka trace context propagates over message headers, so with Kafka on, a rate-sheet activation is **one trace** from HTTP → JDBC → Kafka → the audit and SSE consumers across both services. harbor-api is not instrumented yet. Grafana UI at `http://localhost:3000`.
 
-- **Config:** `OTLP_TRACING_ENDPOINT` (default `http://localhost:4318/v1/traces`), `MANAGEMENT_TRACING_SAMPLING` (1.0 dev, lower in prod)
+- **Config:** `OTLP_TRACING_ENDPOINT` (set to the `otel-lgtm` container in `docker-compose.yml`), `MANAGEMENT_TRACING_SAMPLING` (1.0 dev, lower in prod)
 
 ## Deployment
 
-The full stack deploys to one **Oracle Cloud Always-Free ARM** instance behind an outbound **Cloudflare Tunnel** — no inbound ports, TLS at Cloudflare ([ADR-0055](./docs/adr/phase-3-scale-and-operations/0055-oracle-cloud-cloudflare-tunnel-deployment.md)). A `docker-compose.prod.yml` override adds the tunnel + prod config; secrets come from `.env.prod`.
+The full stack deploys to one **Oracle Cloud Always-Free ARM** instance behind an outbound **Cloudflare Tunnel**, with no inbound ports and TLS at Cloudflare ([ADR-0055](./docs/adr/phase-3-scale-and-operations/0055-oracle-cloud-cloudflare-tunnel-deployment.md)). A `docker-compose.prod.yml` override adds the tunnel + prod config; secrets come from `.env.prod`.
 
 ```bash
 docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build \
@@ -261,6 +303,16 @@ This endpoint aggregates:
 
 ## Local Run Modes
 
+### First-time setup
+A fresh clone needs two things that are deliberately not committed:
+
+```bash
+./scripts/generate-local-certs.sh   # self-signed TLS certificate for the local Nginx edge
+cp .env.example .env                # then fill it in, following the comments at the top of the file
+```
+
+`.env` needs five random secrets and one RSA key pair; `.env.example` has the exact `openssl` commands. Without them pricing-service and notification-service stop at startup.
+
 ### Default stack (full 3-service RabbitMQ stack)
 ```bash
 docker compose up -d --build
@@ -288,6 +340,8 @@ make down
 The [`.env.integration`](./.env.integration) file switches the transport to SQS so `api` publishes pricing jobs to LocalStack queues for demos and CI.
 
 ### Optional OIDC profile with Keycloak
+> **Status:** not working as documented. The settings below name a realm (`mortgage-loan-api`) and users that are not in `keycloak/realm-import`, which imports a realm called `harbor-loan-quote`. Use the default built-in auth until this is reconciled.
+
 ```bash
 APP_USER_TOKEN_PROVIDER=oidc \
 APP_USER_TOKEN_ISSUER=http://keycloak:8080/realms/mortgage-loan-api \
@@ -317,10 +371,7 @@ docker compose down
 - health: `https://localhost:8443/actuator/health`
 - RabbitMQ management UI: `http://localhost:15672` (guest/guest)
 
-If local TLS certs are missing:
-```bash
-./scripts/generate-local-certs.sh
-```
+The local certificate is self-signed, so the browser will warn the first time.
 
 ## Testing
 
@@ -346,6 +397,8 @@ cd e2e
 npm install
 npx playwright install chromium
 ```
+
+The admin tests sign in as the seeded local admin. Set `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD` and `E2E_BASE_URL` to point the suite at another environment.
 
 Run against the full integration stack:
 ```bash
@@ -389,12 +442,12 @@ Covered flows:
 - admin workspace access
 
 ## CI
-**GitHub Actions** ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) — triggered **manually** (Actions tab → "Run workflow", or `gh workflow run ci.yml`); not run on push/PR by design, to keep CI usage in check. It runs:
+**GitHub Actions** ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs on every push to `main` and on every pull request, and can also be started by hand. It runs:
 - JUnit suites for all three Java services (harbor-api, pricing-service, notification-service)
 - frontend unit tests (`test:ci`) for `web` and `admin-web`
 - frontend production builds
 
-A [Jenkinsfile](./Jenkinsfile) mirrors the above and additionally runs the Playwright E2E suite on the integration-profile Docker stack (kept out of GitHub Actions to avoid a heavy full-stack spin-up on every PR).
+The Playwright end-to-end suite needs the whole Docker stack, so it is not part of GitHub Actions. Run it locally with `make e2e`. A [Jenkinsfile](./Jenkinsfile) with an end-to-end stage is included for a Jenkins server.
 
 ## Frontend Apps
 
@@ -582,9 +635,9 @@ nginx/default.tunnel.conf # TLS-free routing for the tunnel deploy
 - `GET /api/metrics/admin/summary`
 - `POST /api/metrics/quotes/sessions/authenticated`
 
-### MCP (agent-facing, on pricing-service — requires `X-API-Key`)
-- `GET /sse` — open the MCP session (SSE)
-- `POST /mcp/message` — JSON-RPC channel (`tools/list`, `tools/call`)
+### MCP (agent-facing, on pricing-service, requires `X-API-Key`)
+- `GET /sse`: open the MCP session (SSE)
+- `POST /mcp/message`: JSON-RPC channel (`tools/list`, `tools/call`)
 
 ## Build And Test
 
