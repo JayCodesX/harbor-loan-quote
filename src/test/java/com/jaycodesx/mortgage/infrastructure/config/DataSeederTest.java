@@ -9,6 +9,7 @@ import org.springframework.boot.CommandLineRunner;
 import java.math.BigDecimal;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class DataSeederTest {
@@ -31,7 +32,8 @@ class DataSeederTest {
         runner.run();
 
         verify(loanQuoteService, times(3)).createPublicQuote(any());
-        verify(loanQuoteService, times(2)).refineQuote(any(), any());
+        // Each refine goes in under the session that created the quote.
+        verify(loanQuoteService, times(2)).refineQuote(eq(11L), eq("session-seed"), any());
     }
 
     @Test
