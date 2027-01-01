@@ -25,6 +25,7 @@ export default function BorrowerShell({
           {authState ? (
             <>
               <button type="button" className={`borrower-v3-nav-link${activeView === 'my-quotes' ? ' borrower-v3-nav-link-active' : ''}`} onClick={() => setActiveView?.('my-quotes')}>My Quotes</button>
+              <button type="button" className={`borrower-v3-nav-link${activeView === 'api-keys' ? ' borrower-v3-nav-link-active' : ''}`} onClick={() => setActiveView?.('api-keys')}>API keys</button>
               <button type="button" className="borrower-v3-nav-link" onClick={onSignOut}>Sign Out</button>
             </>
           ) : (

@@ -14,6 +14,7 @@ import {
   getOrCreateSessionId,
   getStoredAuth,
   isQuoteInFlight,
+  readApiErrorMessage,
 } from './lib/demoApp'
 
 function App() {
@@ -71,6 +72,7 @@ function App() {
     mortgage: `${API_BASE_URL}/loans/mortgage-payment/calculate`,
     amortization: `${API_BASE_URL}/loans/amortization/calculate`,
     rateAlerts: `${API_BASE_URL}/rate-alerts/stream`,
+    apiKeys: `${API_BASE_URL}/account/api-keys`,
   }), [])
 
 const saveAuthState = (nextAuthState) => {
@@ -250,7 +252,7 @@ const saveAuthState = (nextAuthState) => {
 
       if (!response.ok) {
         const errorBody = await response.text()
-        throw new Error(errorBody || 'Unable to complete this request.')
+        throw new Error(readApiErrorMessage(errorBody) || 'Unable to complete this request.')
       }
 
       if (response.status === 204 || response.status === 202) {
@@ -444,6 +446,53 @@ const saveAuthState = (nextAuthState) => {
         setActiveView('home')
       }
     }
+  }
+
+  // API keys (ADR-0059). The list and the full key from a create are returned to the
+  // API keys view and are never kept in this component's state or in browser storage.
+  const apiKeyHeaders = (extraHeaders = {}) => ({
+    Authorization: `Bearer ${authState.accessToken}`,
+    ...extraHeaders,
+    'X-Session-Id': sessionId,
+  })
+
+  const fetchApiKeys = async () => {
+    if (!authState?.accessToken) {
+      setActiveView('auth')
+      return null
+    }
+    const result = await callApi('api-keys', endpoints.apiKeys, {
+      method: 'GET',
+      headers: apiKeyHeaders(),
+    })
+    return Array.isArray(result) ? result : null
+  }
+
+  const handleCreateApiKey = async ({ name, expiresInDays }) => {
+    if (!authState?.accessToken) {
+      setActiveView('auth')
+      return null
+    }
+    return callApi('api-key-create', endpoints.apiKeys, {
+      method: 'POST',
+      headers: apiKeyHeaders({ 'Content-Type': 'application/json' }),
+      // expiresInDays is left out for a key that does not expire.
+      body: JSON.stringify(expiresInDays ? { name, expiresInDays } : { name }),
+    })
+  }
+
+  const handleRevokeApiKey = async (apiKeyId) => {
+    if (!authState?.accessToken) {
+      setActiveView('auth')
+      return null
+    }
+    if (typeof window !== 'undefined' && !window.confirm('Revoke this key? Any agent using it will stop working.')) {
+      return null
+    }
+    return callApi('api-key-revoke', `${endpoints.apiKeys}/${apiKeyId}`, {
+      method: 'DELETE',
+      headers: apiKeyHeaders(),
+    })
   }
 
   const fetchDirectoryMatches = async (stateCode, countyName) => {
@@ -888,6 +937,9 @@ const saveAuthState = (nextAuthState) => {
       selectedProductId={selectedProductId}
       onSelectOption={handleSelectOption}
       onDeleteBorrowerQuote={handleDeleteBorrowerQuote}
+      onLoadApiKeys={fetchApiKeys}
+      onCreateApiKey={handleCreateApiKey}
+      onRevokeApiKey={handleRevokeApiKey}
       showSubscribePanel={showSubscribePanel}
       onSubscribeClick={() => setShowSubscribePanel(true)}
       onCloseSubscribePanel={() => { setShowSubscribePanel(false); setSubscriptionMessage('') }}

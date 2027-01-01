@@ -38,6 +38,9 @@ export default function QuoteLanding({
         <nav className="v3-landing-nav" aria-label="Main navigation">
           <button type="button" className="v3-landing-nav-link v3-landing-nav-link-active">Get a Quote</button>
           <button type="button" className="v3-landing-nav-link" onClick={() => setActiveView?.('tools')}>Calculators</button>
+          {authState ? (
+            <button type="button" className="v3-landing-nav-link" onClick={() => setActiveView?.('api-keys')}>API keys</button>
+          ) : null}
           <button type="button" className="v3-landing-nav-link" onClick={handleSignInClick}>
             {authState ? 'Sign Out' : 'Sign In'}
           </button>

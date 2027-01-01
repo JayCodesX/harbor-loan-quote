@@ -1223,3 +1223,232 @@
     padding: 18px 16px;
   }
 }
+
+/* API keys */
+.ak-hero {
+  padding: 24px 32px;
+}
+
+.ak-intro {
+  margin-top: 8px;
+  max-width: 720px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.ak-panel,
+.ak-new-key {
+  margin-top: 16px;
+  padding: 24px 32px;
+}
+
+.ak-new-key {
+  background: #fff5eb;
+  border-color: #f0d6bd;
+}
+
+.ak-new-key-warning {
+  margin: 8px 0 12px;
+  color: #a4540f;
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+.ak-new-key-value {
+  display: block;
+  width: 100%;
+  border: 1px solid #f0d6bd;
+  border-radius: 12px;
+  background: #fff;
+  color: #1c3b5e;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px;
+  line-height: 1.4;
+  padding: 12px 14px;
+  resize: none;
+  word-break: break-all;
+  box-sizing: border-box;
+}
+
+.ak-new-key-actions {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ak-copied {
+  color: #1a7a45;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ak-btn {
+  font-size: 15px;
+  padding: 12px 22px;
+}
+
+.ak-form {
+  margin-top: 16px;
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.ak-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+}
+
+.ak-field-name {
+  flex: 1 1 280px;
+  max-width: 420px;
+}
+
+.ak-field label {
+  color: #4a6585;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ak-input {
+  height: 44px;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 1.2;
+}
+
+.ak-form .ak-btn {
+  height: 44px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.ak-list-note {
+  margin: 14px 0 0;
+  color: #5f7896;
+  font-size: 15px;
+}
+
+.ak-list-note p {
+  margin: 0 0 10px;
+}
+
+.ak-table-wrap {
+  /* Positioned so the visually hidden "Actions" header scrolls with the table
+     instead of widening the page on small screens. */
+  position: relative;
+  margin-top: 14px;
+  overflow-x: auto;
+}
+
+.ak-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  color: #2d4768;
+}
+
+.ak-table th,
+.ak-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #dde6f1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.ak-table thead th {
+  color: #6a829d;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ak-table tbody tr:last-child th,
+.ak-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ak-cell-name {
+  color: #1c3b5e;
+  font-weight: 700;
+  white-space: normal;
+  min-width: 140px;
+  overflow-wrap: anywhere;
+}
+
+.ak-key {
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
+.ak-status {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.ak-status-active {
+  background: #d4f0e0;
+  color: #1a7a45;
+}
+
+.ak-status-muted {
+  background: #e4ecf5;
+  color: #5a7896;
+}
+
+.ak-row-muted th,
+.ak-row-muted td {
+  color: #8fa5bc;
+}
+
+.ak-cell-action {
+  text-align: right;
+}
+
+.ak-btn-revoke {
+  border: 1px solid #f5c6c6;
+  border-radius: 10px;
+  background: #fff;
+  color: #c0392b;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+
+.ak-btn-revoke:hover:not(:disabled) {
+  background: #fff0f0;
+}
+
+.ak-btn-revoke:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .ak-hero,
+  .ak-panel,
+  .ak-new-key {
+    padding: 20px;
+  }
+
+  .ak-field,
+  .ak-field-name {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}
