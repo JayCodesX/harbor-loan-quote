@@ -22,6 +22,10 @@ Captured from the local stack on 2026-12-31.
 
 The investors, rates and terms in these screenshots are the example data described under [How A Quote Is Priced](#how-a-quote-is-priced). The names are for illustration only and every number is invented.
 
+**API keys for AI agents.** A signed-in user creates a key for each agent, sees it once, and can revoke it. The list shows only each key's prefix.
+
+![API keys screen listing one active and one revoked key by prefix](./docs/screenshots/api-keys.png)
+
 **AI-agent tools (MCP), experimental.** A real session against pricing-service: a request with no API key is refused, a keyed agent discovers the three tools and gets a quote with one option per investor, and an invalid request comes back as a tool error that names every problem.
 
 ![MCP session: key check, tool discovery, a rate quote with its options, and a rejected invalid request](./docs/screenshots/mcp-session.png)
@@ -472,6 +476,8 @@ To run in an installed Chrome instead of the downloaded Chromium, set `E2E_BROWS
 The suite changes pricing data as it runs: it publishes a Freddie Mac rate sheet and saves two terms versions for one BB&T product, then checks the borrower quote reflects each change. It restores the terms it changed, and the versions it wrote stay in the history.
 
 The admin tests sign in as the seeded local admin. Its password is not in the repository, so set `E2E_ADMIN_PASSWORD` to the value you gave `APP_SEED_ADMIN_PASSWORD`. Set `E2E_ADMIN_EMAIL` and `E2E_BASE_URL` as well to point the suite at another environment.
+
+The API key tests register new accounts as they run. One of them also opens an MCP session with a key made in the browser and checks that revoking it shuts the session out. It needs pricing-service reachable from the test machine, which no compose file arranges, so it is skipped unless `E2E_MCP_URL` is set (for example `http://localhost:8084` with that port published).
 
 Run against the full integration stack:
 ```bash
