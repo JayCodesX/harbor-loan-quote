@@ -27,6 +27,9 @@ function App() {
   const [registerForm, setRegisterForm] = useState(defaultAuthForm)
   const [subscriptionForm, setSubscriptionForm] = useState(defaultSubscriptionForm)
   const [quoteResult, setQuoteResult] = useState(null)
+  // The option the borrower picked, remembered per quote. Until they pick one, or when the
+  // product they picked is no longer among the quote's options, the suggested option stands.
+  const [optionChoice, setOptionChoice] = useState({ quoteId: null, productId: null })
   const [quoteHistory, setQuoteHistory] = useState([])
   const [locationOptions, setLocationOptions] = useState([])
   const [matchedAgents, setMatchedAgents] = useState([])
@@ -497,8 +500,21 @@ const saveAuthState = (nextAuthState) => {
     }
   }
 
+  const selectedProductId =
+    optionChoice.quoteId === quoteResult?.id
+    && (quoteResult?.options ?? []).some((option) => option.productId === optionChoice.productId)
+      ? optionChoice.productId
+      : quoteResult?.suggestedProductId ?? null
+
+  const handleSelectOption = (productId) => {
+    setOptionChoice({ quoteId: quoteResult?.id ?? null, productId })
+  }
+
   const buildRefinePayload = () => ({
     ...refineForm,
+    // The option the lead is captured on. The API falls back to the suggested option when
+    // the refined quote no longer offers this product.
+    selectedProductId,
     annualIncome: Number(refineForm.annualIncome),
     monthlyDebts: Number(refineForm.monthlyDebts),
     creditScore: Number(refineForm.creditScore),
@@ -869,6 +885,8 @@ const saveAuthState = (nextAuthState) => {
       handleAmortizationSubmit={handleAmortizationSubmit}
       quoteHistory={quoteHistory}
       onSelectBorrowerQuote={loadBorrowerQuote}
+      selectedProductId={selectedProductId}
+      onSelectOption={handleSelectOption}
       onDeleteBorrowerQuote={handleDeleteBorrowerQuote}
       showSubscribePanel={showSubscribePanel}
       onSubscribeClick={() => setShowSubscribePanel(true)}

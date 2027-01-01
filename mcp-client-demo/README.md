@@ -19,7 +19,7 @@ answer a natural-language question — the agent reasons, the engine prices.
           │                                   │
           │◄──────── real numbers ────────────┘
           ▼
-   Ollama model ──(4) final answer from real data (no hallucinated rates)
+   Ollama model ──(4) final answer built from the engine's numbers
 ```
 
 The model's knowledge of *what it can do* comes entirely from MCP discovery, not
@@ -98,6 +98,10 @@ message telling you how to set it — nothing insecure is baked in as a fallback
 - Pure Python **standard library** — no pip install. The MCP SSE transport is
   implemented directly (background thread reads the event stream, requests are
   correlated to responses by JSON-RPC id), which also documents the raw protocol.
+- The client sends a system message telling the model to take every rate, payment,
+  limit and eligibility rule from a tool result, and adds the server's own
+  instructions to it. A model can still wrap the engine's numbers in general advice
+  of its own (for example suggesting a rate lock, which Harbor does not offer).
 - Security: the MCP gateway requires the API key and rate-limits per key
   (ADR-0053), so this client is subject to the same boundary a third-party agent
   would be.

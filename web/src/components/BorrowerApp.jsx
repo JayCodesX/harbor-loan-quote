@@ -66,6 +66,8 @@ export default function BorrowerApp({
   subscriptionReceipt,
   rateAlertBanner,
   onDismissRateAlert,
+  selectedProductId,
+  onSelectOption,
 }) {
   const resolvedView = useMemo(() => {
     if (typeof window === 'undefined') {
@@ -108,6 +110,8 @@ export default function BorrowerApp({
         {...commonProps}
         quoteResult={quoteResult}
         loadingTarget={loadingTarget}
+        selectedProductId={selectedProductId}
+        onSelectOption={onSelectOption}
       />
     )
   }

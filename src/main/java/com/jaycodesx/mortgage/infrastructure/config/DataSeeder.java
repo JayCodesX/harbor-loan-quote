@@ -2,6 +2,7 @@ package com.jaycodesx.mortgage.infrastructure.config;
 
 import com.jaycodesx.mortgage.borrower.model.Borrower;
 import com.jaycodesx.mortgage.borrower.repository.BorrowerRepository;
+import com.jaycodesx.mortgage.quote.dto.LoanQuoteResponseDto;
 import com.jaycodesx.mortgage.quote.dto.PublicLoanQuoteRequestDto;
 import com.jaycodesx.mortgage.quote.dto.QuoteRefinementRequestDto;
 import com.jaycodesx.mortgage.quote.repository.LoanQuoteRepository;
@@ -20,7 +21,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public class DataSeeder {
 
     @Bean
-    @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true")
     CommandLineRunner seedData(
             LoanQuoteRepository loanQuoteRepository,
             LoanQuoteService loanQuoteService
@@ -29,7 +30,7 @@ public class DataSeeder {
     }
 
     @Bean
-    @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true")
     CommandLineRunner seedBorrowers(BorrowerRepository borrowerRepository) {
         return args -> {
             if (borrowerRepository.count() > 0) {
@@ -59,16 +60,17 @@ public class DataSeeder {
             return;
         }
 
-        Long quoteOneId = loanQuoteService.createPublicQuote(new PublicLoanQuoteRequestDto(
+        LoanQuoteResponseDto quoteOne = loanQuoteService.createPublicQuote(new PublicLoanQuoteRequestDto(
                 randomCurrency(320000, 580000),
                 randomCurrency(25000, 120000),
                 "60614",
                 "CONVENTIONAL",
                 "PRIMARY_RESIDENCE",
                 30
-        )).id();
+        ));
 
-        loanQuoteService.refineQuote(quoteOneId, new QuoteRefinementRequestDto(
+        // Refined from the session that created the quote, the same rule a borrower is held to.
+        loanQuoteService.refineQuote(quoteOne.id(), quoteOne.sessionId(), new QuoteRefinementRequestDto(
                 "Jay",
                 "Harper",
                 "jay.harper@jaycodesx.dev",
@@ -94,16 +96,16 @@ public class DataSeeder {
                 30
         ));
 
-        Long quoteThreeId = loanQuoteService.createPublicQuote(new PublicLoanQuoteRequestDto(
+        LoanQuoteResponseDto quoteThree = loanQuoteService.createPublicQuote(new PublicLoanQuoteRequestDto(
                 randomCurrency(450000, 760000),
                 randomCurrency(40000, 180000),
                 "75205",
                 "JUMBO",
                 "SECOND_HOME",
                 30
-        )).id();
+        ));
 
-        loanQuoteService.refineQuote(quoteThreeId, new QuoteRefinementRequestDto(
+        loanQuoteService.refineQuote(quoteThree.id(), quoteThree.sessionId(), new QuoteRefinementRequestDto(
                 "Jay",
                 "Monroe",
                 "jay.monroe@jaycodesx.dev",

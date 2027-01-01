@@ -43,6 +43,11 @@ services:
       APP_NOTIFICATION_TOKEN_SCOPE: notification:write
       APP_USER_TOKEN_SECRET: ${APP_USER_TOKEN_SECRET}
       APP_SERVICE_TOKEN_PRIVATE_KEY: ${APP_SERVICE_TOKEN_PRIVATE_KEY}
+      # Demo data and the local admin and user accounts. Off unless your .env turns it on.
+      # The accounts take their passwords from .env; nothing is built in.
+      APP_SEED_ENABLED: ${APP_SEED_ENABLED:-false}
+      APP_SEED_ADMIN_PASSWORD: ${APP_SEED_ADMIN_PASSWORD:-}
+      APP_SEED_USER_PASSWORD: ${APP_SEED_USER_PASSWORD:-}
       APP_USER_TOKEN_PROVIDER: ${APP_USER_TOKEN_PROVIDER:-internal}
       APP_USER_TOKEN_ISSUER: harbor-api
       APP_USER_TOKEN_AUDIENCE: mortgage-loan-api

@@ -1,19 +1,31 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import AdminApp from './components/AdminApp'
 import {
   API_BASE_URL,
   AUTH_STORAGE_KEY,
+  buildMarkupRequest,
+  buildProductCreateRequest,
+  buildTermsRequest,
   defaultAdminLogin,
   defaultBorrowerForm,
+  defaultInvestorForm,
   defaultLoanForm,
+  defaultMarkupVersionForm,
   defaultPartnerForm,
   defaultProductForm,
   defaultRateSheetForm,
   defaultReportForm,
+  defaultTermsVersionForm,
+  errorMessageFromBody,
   formatCurrency,
   getOrCreateSessionId,
   getStoredAuth,
+  markupFormFromVersion,
+  parseRateSheetEntries,
+  termsFormFromVersion,
+  toApiDateTime,
+  versionSavedText,
 } from './lib/adminApp'
 
 
@@ -31,6 +43,15 @@ function App() {
   const [productForm, setProductForm] = useState(defaultProductForm)
   const [products, setProducts] = useState([])
   const [editingProductId, setEditingProductId] = useState(null)
+  const editingProductIdRef = useRef(null)
+  const [termsForm, setTermsForm] = useState(defaultTermsVersionForm)
+  const [termsVersions, setTermsVersions] = useState([])
+  const [markupForm, setMarkupForm] = useState(defaultMarkupVersionForm)
+  const [markupVersions, setMarkupVersions] = useState([])
+  const [pricingNotice, setPricingNotice] = useState(null)
+  const [investors, setInvestors] = useState([])
+  const [investorForm, setInvestorForm] = useState(defaultInvestorForm)
+  const [editingInvestorId, setEditingInvestorId] = useState(null)
   const [lenderForm, setLenderForm] = useState(defaultPartnerForm)
   const [agentForm, setAgentForm] = useState(defaultPartnerForm)
   const [lenders, setLenders] = useState([])
@@ -42,6 +63,7 @@ function App() {
   const [rateSheetForm, setRateSheetForm] = useState(defaultRateSheetForm)
   const [rateSheetResult, setRateSheetResult] = useState(null)
   const [errorMessage, setErrorMessage] = useState('')
+  const [errorTarget, setErrorTarget] = useState('')
   const [loadingTarget, setLoadingTarget] = useState('')
   const [sessionId] = useState(() => getOrCreateSessionId())
 
@@ -55,6 +77,7 @@ function App() {
     borrowers: `${API_BASE_URL}/borrowers`,
     loans: `${API_BASE_URL}/loans`,
     products: `${API_BASE_URL}/admin/products`,
+    investors: `${API_BASE_URL}/admin/investors`,
     lenders: `${API_BASE_URL}/admin/lenders`,
     agents: `${API_BASE_URL}/admin/agents`,
     lenderSync: `${API_BASE_URL}/admin/lenders/sync`,
@@ -113,6 +136,7 @@ function App() {
 
   const callApi = async (target, endpoint, options = {}) => {
     setErrorMessage('')
+    setErrorTarget('')
     setLoadingTarget(target)
 
     try {
@@ -141,7 +165,7 @@ function App() {
 
       if (!response.ok) {
         const errorBody = await response.text()
-        throw new Error(errorBody || 'Unable to complete this admin request.')
+        throw new Error(errorMessageFromBody(errorBody) || 'Unable to complete this admin request.')
       }
 
       if (response.status === 204) {
@@ -151,6 +175,7 @@ function App() {
       return await response.json()
     } catch (error) {
       setErrorMessage(error.message || 'Unable to complete this admin request.')
+      setErrorTarget(target)
       return null
     } finally {
       setLoadingTarget('')
@@ -287,33 +312,103 @@ function App() {
     if (result) {
       setProducts(result)
     }
+    return result
+  }
+
+  const loadInvestors = async () => {
+    const result = await callApi('investors', endpointPreview.investors, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${authState.accessToken}` },
+    })
+
+    if (result) {
+      setInvestors(result)
+    }
+  }
+
+  const startEditInvestor = (investor) => {
+    setEditingInvestorId(investor.id)
+    setInvestorForm({
+      code: investor.code,
+      name: investor.name,
+      investorType: investor.investorType,
+      active: String(investor.active),
+    })
+  }
+
+  const resetInvestorForm = () => {
+    setEditingInvestorId(null)
+    setInvestorForm(defaultInvestorForm)
+  }
+
+  const saveInvestor = async (event) => {
+    event.preventDefault()
+    const editable = {
+      name: investorForm.name.trim(),
+      investorType: investorForm.investorType,
+      active: investorForm.active === 'true',
+    }
+    const endpoint = editingInvestorId ? `${endpointPreview.investors}/${editingInvestorId}` : endpointPreview.investors
+    const result = await callApi('save-investor', endpoint, {
+      method: editingInvestorId ? 'PUT' : 'POST',
+      headers: {
+        Authorization: `Bearer ${authState.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(editingInvestorId
+        ? editable
+        : { code: investorForm.code.trim().toUpperCase(), ...editable }),
+    })
+
+    if (result) {
+      resetInvestorForm()
+      loadInvestors()
+    }
+  }
+
+  // Loads one kind of version history. The answer is dropped when the admin has moved on
+  // to another product in the meantime.
+  const loadVersions = async (productId, kind, setter) => {
+    const result = await callApi(`${kind}-versions`, `${endpointPreview.products}/${productId}/${kind}-versions`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${authState.accessToken}` },
+    })
+
+    if (result && editingProductIdRef.current === productId) {
+      setter(result)
+    }
+  }
+
+  const selectEditingProduct = (productId) => {
+    editingProductIdRef.current = productId
+    setEditingProductId(productId)
+    setTermsVersions([])
+    setMarkupVersions([])
+    setPricingNotice(null)
   }
 
   const startEditProduct = (product) => {
-    setEditingProductId(product.id)
+    selectEditingProduct(product.id)
     setProductForm({
+      ...defaultProductForm,
+      investorCode: product.investorCode,
       programCode: product.programCode,
+      termYears: String(product.termYears),
       productName: product.productName,
       baseRate: String(product.baseRate),
       active: String(product.active),
     })
+    setTermsForm(termsFormFromVersion(product.currentTerms))
+    setMarkupForm(markupFormFromVersion(product.currentMarkup))
+    loadVersions(product.id, 'terms', setTermsVersions)
+    loadVersions(product.id, 'markup', setMarkupVersions)
   }
 
   const resetProductForm = () => {
-    setEditingProductId(null)
+    selectEditingProduct(null)
     setProductForm(defaultProductForm)
-  }
-
-  const parseRateSheetEntries = (csv) => {
-    if (!csv.trim()) return []
-    return csv.trim().split('\n').map((line) => {
-      const parts = line.split(',').map((s) => s.trim())
-      return {
-        productTermId: parts[0] || '',
-        rate: parts[1] ? Number(parts[1]) : 0,
-        price: parts[2] ? Number(parts[2]) : 0,
-      }
-    }).filter((e) => e.productTermId)
+    setTermsForm(defaultTermsVersionForm)
+    setMarkupForm(defaultMarkupVersionForm)
   }
 
   const publishRateSheet = async (event) => {
@@ -331,8 +426,8 @@ function App() {
       },
       body: JSON.stringify({
         investorId: rateSheetForm.investorId,
-        effectiveAt: rateSheetForm.effectiveAt || null,
-        expiresAt: rateSheetForm.expiresAt || null,
+        effectiveAt: toApiDateTime(rateSheetForm.effectiveAt),
+        expiresAt: toApiDateTime(rateSheetForm.expiresAt),
         source: rateSheetForm.source,
         entries,
       }),
@@ -452,43 +547,73 @@ function App() {
 
   const saveProduct = async (event) => {
     event.preventDefault()
-    const endpoint = editingProductId ? `${endpointPreview.products}/${editingProductId}` : endpointPreview.products
-    const method = editingProductId ? 'PUT' : 'POST'
+    setPricingNotice(null)
+    const productId = editingProductId
+    const endpoint = productId ? `${endpointPreview.products}/${productId}` : endpointPreview.products
+    // An existing product keeps its investor, program and term. Its terms and markup
+    // change through their own version endpoints, so only these three fields are sent.
+    const body = productId
+      ? {
+          productName: productForm.productName.trim(),
+          baseRate: Number(productForm.baseRate),
+          active: productForm.active === 'true',
+        }
+      : buildProductCreateRequest(productForm)
     const result = await callApi('save-product', endpoint, {
-      method,
+      method: productId ? 'PUT' : 'POST',
       headers: {
         Authorization: `Bearer ${authState.accessToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        ...productForm,
-        baseRate: Number(productForm.baseRate),
-        active: productForm.active === 'true',
-      }),
+      body: JSON.stringify(body),
     })
 
     if (result) {
-      resetProductForm()
+      if (productId) {
+        setPricingNotice({ scope: 'product', text: 'Product saved.' })
+      } else {
+        resetProductForm()
+        setPricingNotice({
+          scope: 'product',
+          text: `Created ${result.productName}. Select it in the list to manage its terms and markup.`,
+        })
+      }
       loadProducts()
       fetchSummary()
     }
   }
 
-  const deleteProduct = async (id) => {
-    if (!confirmAction('Remove this product from the pricing catalog?')) {
-      return
-    }
-    const result = await callApi(`delete-product-${id}`, `${endpointPreview.products}/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${authState.accessToken}` },
+  // Saves a new terms or markup version for the product being edited, then reloads the
+  // product list and that history. The form goes back to what is in effect now.
+  const saveVersion = async (event, kind) => {
+    event.preventDefault()
+    setPricingNotice(null)
+    const productId = editingProductId
+    const isTerms = kind === 'terms'
+    const result = await callApi(`save-${kind}-version`, `${endpointPreview.products}/${productId}/${kind}-versions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${authState.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(isTerms ? buildTermsRequest(termsForm) : buildMarkupRequest(markupForm)),
     })
 
-    if (result !== null) {
-      if (editingProductId === id) {
-        resetProductForm()
-      }
-      setProducts((current) => current.filter((product) => product.id !== id))
-      fetchSummary()
+    if (!result) {
+      return
+    }
+
+    setPricingNotice({ scope: kind, text: versionSavedText(kind, result) })
+    loadVersions(productId, kind, isTerms ? setTermsVersions : setMarkupVersions)
+    const refreshedProducts = await loadProducts()
+    const refreshed = refreshedProducts?.find((product) => product.id === productId)
+    if (!refreshed || editingProductIdRef.current !== productId) {
+      return
+    }
+    if (isTerms) {
+      setTermsForm(termsFormFromVersion(refreshed.currentTerms))
+    } else {
+      setMarkupForm(markupFormFromVersion(refreshed.currentMarkup))
     }
   }
 
@@ -540,7 +665,7 @@ function App() {
       })
 
       if (!response.ok) {
-        throw new Error(await response.text() || 'Unable to export this report.')
+        throw new Error(errorMessageFromBody(await response.text()) || 'Unable to export this report.')
       }
 
       const csv = await response.text()
@@ -572,8 +697,12 @@ function App() {
     setCreatedBorrower(null)
     setLoanResult(null)
     setProducts([])
+    setInvestors([])
+    resetProductForm()
+    resetInvestorForm()
     setReportResult(null)
     setErrorMessage('')
+    setErrorTarget('')
   }
 
   useEffect(() => {
@@ -581,12 +710,6 @@ function App() {
       fetchSummary()
     }
   }, [isAdmin])
-
-  useEffect(() => {
-    if (isAdmin && activeTab === 'pricing') {
-      loadProducts()
-    }
-  }, [activeTab, isAdmin])
 
   useEffect(() => {
     if (isAdmin && activeTab === 'lenders') {
@@ -622,6 +745,7 @@ function App() {
       handleInput={handleInput}
       loadingTarget={loadingTarget}
       errorMessage={errorMessage}
+      errorTarget={errorTarget}
       summary={summary}
       fetchSummary={fetchSummary}
       borrowerForm={borrowerForm}
@@ -644,8 +768,23 @@ function App() {
       saveProduct={saveProduct}
       startEditProduct={startEditProduct}
       resetProductForm={resetProductForm}
-      deleteProduct={deleteProduct}
       loadProducts={loadProducts}
+      termsForm={termsForm}
+      setTermsForm={setTermsForm}
+      termsVersions={termsVersions}
+      markupForm={markupForm}
+      setMarkupForm={setMarkupForm}
+      markupVersions={markupVersions}
+      saveVersion={saveVersion}
+      pricingNotice={pricingNotice}
+      investors={investors}
+      loadInvestors={loadInvestors}
+      investorForm={investorForm}
+      setInvestorForm={setInvestorForm}
+      editingInvestorId={editingInvestorId}
+      saveInvestor={saveInvestor}
+      startEditInvestor={startEditInvestor}
+      resetInvestorForm={resetInvestorForm}
       lenderForm={lenderForm}
       setLenderForm={setLenderForm}
       lenders={lenders}

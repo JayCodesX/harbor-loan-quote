@@ -37,7 +37,8 @@ class LoanQuoteResponseDtoTest {
                 "Route to a loan officer",
                 lead,
                 null,
-                null
+                null,
+                java.util.List.of(), null, null, java.util.List.of(), null
         );
 
         assertThat(dto.id()).isEqualTo(4L);

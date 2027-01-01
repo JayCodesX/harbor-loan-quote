@@ -6,6 +6,17 @@ spring:
       server:
         name: harbor-pricing-mcp
         version: 1.0.0
+        # Sent to every agent when its session opens. Without it a model answers
+        # eligibility questions from what it already knows about mortgages, which is
+        # not what this catalog says.
+        instructions: >-
+          Harbor prices example mortgage products. Every rate, payment, loan limit and
+          eligibility rule here is Harbor's own data and differs from real-world figures,
+          so never state one from general knowledge. To find out whether a scenario
+          qualifies or what it costs, call getRateQuote and report what it returns,
+          including the reason given for each product that is not offered. The
+          listLoanPrograms and getLoanProgramDetails tools say which programs, terms and
+          investors exist. They do not include eligibility limits.
         # SYNC = blocking request/response tools (matches our JPA/JDBC service).
         type: SYNC
         # SSE transport endpoints exposed by the WebMVC starter:

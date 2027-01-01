@@ -9,6 +9,7 @@ import com.jaycodesx.mortgage.pricing.dto.QuoteCalculationRequestDto;
 import com.jaycodesx.mortgage.pricing.dto.QuoteCalculationResponseDto;
 import com.jaycodesx.mortgage.pricing.service.PricingServiceClient;
 import com.jaycodesx.mortgage.quote.dto.LoanQuoteResponseDto;
+import com.jaycodesx.mortgage.quote.dto.QuoteOptionDto;
 import com.jaycodesx.mortgage.quote.dto.PublicLoanQuoteRequestDto;
 import com.jaycodesx.mortgage.quote.dto.QuoteRefinementRequestDto;
 import com.jaycodesx.mortgage.quote.model.BorrowerQuoteProfile;
@@ -34,6 +35,7 @@ public class LoanQuoteService {
     private final QuoteMetricsService quoteMetricsService;
     private final QuoteNotificationPublisher quoteNotificationPublisher;
     private final ConsentAuditLogService consentAuditLogService;
+    private final QuoteOptionStore quoteOptionStore;
 
     public LoanQuoteService(
             LoanQuoteRepository loanQuoteRepository,
@@ -43,8 +45,10 @@ public class LoanQuoteService {
             PricingServiceClient pricingServiceClient,
             QuoteMetricsService quoteMetricsService,
             QuoteNotificationPublisher quoteNotificationPublisher,
-            ConsentAuditLogService consentAuditLogService
+            ConsentAuditLogService consentAuditLogService,
+            QuoteOptionStore quoteOptionStore
     ) {
+        this.quoteOptionStore = quoteOptionStore;
         this.loanQuoteRepository = loanQuoteRepository;
         this.borrowerQuoteProfileRepository = borrowerQuoteProfileRepository;
         this.mortgageLeadRepository = mortgageLeadRepository;
@@ -139,12 +143,24 @@ public class LoanQuoteService {
                 ));
     }
 
-    private static boolean matches(String presented, String stored) {
-        return presented != null && !presented.isBlank() && presented.equals(stored);
+    /**
+     * Who may refine a quote. Refining captures a lead in the caller's name, so being signed in
+     * is not enough, and neither is knowing the id.
+     * <ul>
+     *   <li>A quote attached to an account is refined only by that account.</li>
+     *   <li>A quote not attached to any account yet is refined only from the browser session
+     *       that created it.</li>
+     * </ul>
+     */
+    private static boolean mayRefine(LoanQuote quote, String sessionId, String userId) {
+        if (quote.getUserId() != null && !quote.getUserId().isBlank()) {
+            return matches(userId, quote.getUserId());
+        }
+        return matches(sessionId, quote.getSessionId());
     }
 
-    public LoanQuoteResponseDto refineQuote(Long id, QuoteRefinementRequestDto request) {
-        return refineQuote(id, null, request);
+    private static boolean matches(String presented, String stored) {
+        return presented != null && !presented.isBlank() && presented.equals(stored);
     }
 
     @Transactional
@@ -191,27 +207,27 @@ public class LoanQuoteService {
         return refineQuote(id, sessionId, null, request, null, null);
     }
 
-    // TODO: the pricing-service HTTP call currently runs inside this transaction — for production,
-    // move the HTTP call outside the transaction boundary to avoid holding a DB connection across a
-    // network round-trip. Consider splitting into pre-tx flush, external call, then new tx for write-back.
-    @Transactional
-    public LoanQuoteResponseDto refineQuote(Long id, String sessionId, QuoteRefinementRequestDto request,
-                                             String ipAddress, String userAgent) {
-        return refineQuote(id, sessionId, null, request, ipAddress, userAgent);
-    }
-
     @Transactional
     public LoanQuoteResponseDto refineQuote(Long id, String sessionId, String userId, QuoteRefinementRequestDto request) {
         return refineQuote(id, sessionId, userId, request, null, null);
     }
 
-    private LoanQuoteResponseDto refineQuote(Long id, String sessionId, String userId,
-                                              QuoteRefinementRequestDto request,
-                                              String ipAddress, String userAgent) {
+    // TODO: the pricing-service HTTP call currently runs inside this transaction — for production,
+    // move the HTTP call outside the transaction boundary to avoid holding a DB connection across a
+    // network round-trip. Consider splitting into pre-tx flush, external call, then new tx for write-back.
+    @Transactional
+    public LoanQuoteResponseDto refineQuote(Long id, String sessionId, String userId,
+                                             QuoteRefinementRequestDto request,
+                                             String ipAddress, String userAgent) {
+        // The same answer for a quote that does not exist and a quote that is not the
+        // caller's, so an id cannot be probed.
         LoanQuote quote = loanQuoteRepository.findById(id)
+                .filter(found -> mayRefine(found, sessionId, userId))
                 .orElseThrow(() -> new IllegalArgumentException("Quote not found for id: " + id));
 
-        String resolvedSessionId = quoteSessionService.resolveSessionId(sessionId != null ? sessionId : quote.getSessionId());
+        // Refining never moves a quote: it stays with the session that created it.
+        String resolvedSessionId = quoteSessionService.resolveSessionId(
+                quote.getSessionId() != null && !quote.getSessionId().isBlank() ? quote.getSessionId() : sessionId);
         String fingerprint = quoteSessionService.fingerprintRefinedQuote(resolvedSessionId, id, request);
         Optional<Long> existingQuoteId = quoteSessionService.findQuoteId(fingerprint);
         if (existingQuoteId.isPresent() && existingQuoteId.get().equals(id)) {
@@ -223,7 +239,9 @@ public class LoanQuoteService {
         }
 
         quote.setSessionId(resolvedSessionId);
-        if (userId != null) {
+        // A quote nobody has claimed yet is attached to the account refining it from its own
+        // session. A quote that already has an account keeps it.
+        if (userId != null && quote.getUserId() == null) {
             quote.setUserId(userId);
         }
         quote.setRequestFingerprint(fingerprint);
@@ -258,7 +276,8 @@ public class LoanQuoteService {
 
         applyPricingResult(savedQuote, result);
 
-        MortgageLead lead = upsertLead(savedQuote.getId(), savedProfile.getId());
+        MortgageLead lead = upsertLead(savedQuote.getId(), savedProfile.getId(),
+                capturedOption(result, request.selectedProductId()));
         quoteMetricsService.recordLeadCreated(savedQuote.getId());
 
         // Inline: mark lead captured on the quote in the same transaction
@@ -288,8 +307,38 @@ public class LoanQuoteService {
         quote.setEstimatedMonthlyPayment(result.estimatedMonthlyPayment());
         quote.setEstimatedCashToClose(result.estimatedCashToClose());
         quote.setQualificationTier(result.qualificationTier());
+        quote.setSuggestedProductId(result.suggestedProductId());
+        quote.setSuggestionReason(result.suggestionReason());
+        quote.setIneligibleProductsJson(quoteOptionStore.writeIneligible(result.ineligibleProducts()));
+        quote.setPricedAt(result.pricedAt());
         loanQuoteRepository.save(quote);
+        // One stored row per option, with the terms version, markup version and rate sheet
+        // that priced it. This is what a later read of the quote returns.
+        quoteOptionStore.replace(quote.getId(), quote.getQuoteStage(), result.options());
         quoteSessionService.cacheQuoteStatus(quote.getId(), quote.getProcessingStatus());
+    }
+
+    /**
+     * The option a lead is captured on: the one the borrower picked, if the refined quote still
+     * offers that product, otherwise the suggested one. Empty when no product fits.
+     */
+    private Optional<CapturedOption> capturedOption(QuoteCalculationResponseDto result, Long selectedProductId) {
+        List<QuoteOptionDto> options = result.options() == null ? List.of() : result.options();
+        if (selectedProductId != null) {
+            Optional<QuoteOptionDto> selected = options.stream()
+                    .filter(option -> selectedProductId.equals(option.productId()))
+                    .findFirst();
+            if (selected.isPresent()) {
+                return selected.map(option -> new CapturedOption(option, "BORROWER_SELECTED"));
+            }
+        }
+        return options.stream()
+                .filter(QuoteOptionDto::suggested)
+                .findFirst()
+                .map(option -> new CapturedOption(option, "SUGGESTED"));
+    }
+
+    private record CapturedOption(QuoteOptionDto option, String choice) {
     }
 
     private void publishNotificationSnapshot(LoanQuote quote) {
@@ -329,7 +378,12 @@ public class LoanQuoteService {
                 response.nextStep(),
                 response.lead(),
                 response.createdAt(),
-                response.updatedAt()
+                response.updatedAt(),
+                response.options(),
+                response.suggestedProductId(),
+                response.suggestionReason(),
+                response.ineligibleProducts(),
+                response.pricedAt()
         );
     }
 
@@ -340,7 +394,9 @@ public class LoanQuoteService {
             boolean duplicate,
             String sessionId
     ) {
-        String nextStep = quote.isLeadCaptured()
+        String nextStep = "NO_ELIGIBLE_PRODUCT".equals(quote.getQuoteStatus())
+                ? "No product fits this scenario. Adjust the down payment, loan amount or property use and try again."
+                : quote.isLeadCaptured()
                 ? "Lead captured. Route this borrower to a loan officer or pricing workflow."
                 : profile.isPresent()
                 ? "Borrower profile saved. Refined quote and lead creation complete."
@@ -373,10 +429,22 @@ public class LoanQuoteService {
                         item.getId(),
                         item.getLoanQuoteId(),
                         item.getLeadStatus(),
-                        item.getLeadSource()
+                        item.getLeadSource(),
+                        item.getProductId(),
+                        item.getInvestorCode(),
+                        item.getProductName(),
+                        item.getOptionChoice(),
+                        item.getProductTermsVersionId(),
+                        item.getProductMarkupVersionId(),
+                        item.getRateSheetId()
                 )).orElse(null),
                 quote.getCreatedAt(),
-                quote.getUpdatedAt()
+                quote.getUpdatedAt(),
+                quote.getId() == null ? List.of() : quoteOptionStore.find(quote.getId(), quote.getQuoteStage()),
+                quote.getSuggestedProductId(),
+                quote.getSuggestionReason(),
+                quoteOptionStore.readIneligible(quote.getIneligibleProductsJson()),
+                quote.getPricedAt()
         );
     }
 
@@ -401,12 +469,20 @@ public class LoanQuoteService {
         return borrowerQuoteProfileRepository.save(profile);
     }
 
-    private MortgageLead upsertLead(Long quoteId, Long borrowerQuoteProfileId) {
+    private MortgageLead upsertLead(Long quoteId, Long borrowerQuoteProfileId, Optional<CapturedOption> captured) {
         MortgageLead lead = mortgageLeadRepository.findByLoanQuoteId(quoteId).orElseGet(MortgageLead::new);
         lead.setLoanQuoteId(quoteId);
         lead.setBorrowerQuoteProfileId(borrowerQuoteProfileId);
         lead.setLeadStatus("NEW");
         lead.setLeadSource("PUBLIC_QUOTE_FUNNEL");
+        QuoteOptionDto option = captured.map(CapturedOption::option).orElse(null);
+        lead.setProductId(option == null ? null : option.productId());
+        lead.setInvestorCode(option == null ? null : option.investorCode());
+        lead.setProductName(option == null ? null : option.productName());
+        lead.setOptionChoice(captured.map(CapturedOption::choice).orElse(null));
+        lead.setProductTermsVersionId(option == null ? null : option.termsVersionId());
+        lead.setProductMarkupVersionId(option == null ? null : option.markupVersionId());
+        lead.setRateSheetId(option == null ? null : option.rateSheetId());
         return mortgageLeadRepository.save(lead);
     }
 

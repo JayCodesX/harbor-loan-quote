@@ -29,7 +29,8 @@ Tunnel** (`cloudflared`) rather than opening inbound ports.
   ports are opened, so the OCI security list stays at its default (SSH only).
 - **Routing:** `oraroute.com` → an nginx `edge-tunnel` (HTTP :80, internal) that does
   the existing path routing to web/api/admin; `pricing.oraroute.com` → `pricing-service`
-  directly for the MCP endpoint. Config lives in `cloudflared/config.yml` (in-repo,
+  directly for the MCP endpoint, limited to the `/sse` and `/mcp/**` paths so nothing
+  else on that service is public. Config lives in `cloudflared/config.yml` (in-repo,
   minus the tunnel id/credentials).
 - **Composition:** a `docker-compose.prod.yml` override on the existing compose adds
   `edge-tunnel` + `cloudflared`, sets `restart: unless-stopped`, and enables the MCP
