@@ -62,7 +62,8 @@ class BorrowerQuoteControllerTest {
                 7L, "owner@example.com", "session-7", "COMPLETED", false, "PUBLIC", "ESTIMATED", false, false,
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, "89101", "CONVENTIONAL",
                 "PRIMARY_RESIDENCE", 30, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
-                "Market Estimate", "next", null, null, null
+                "Market Estimate", "next", null, null, null,
+                java.util.List.of(), null, null, java.util.List.of(), null
         );
     }
 }

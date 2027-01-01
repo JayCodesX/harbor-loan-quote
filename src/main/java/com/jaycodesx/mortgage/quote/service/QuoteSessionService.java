@@ -57,7 +57,9 @@ public class QuoteSessionService {
                 request.monthlyDebts().toPlainString(),
                 request.cashReserves().toPlainString(),
                 String.valueOf(request.firstTimeBuyer()),
-                String.valueOf(request.vaEligible())
+                String.valueOf(request.vaEligible()),
+                // Picking a different option is a different request, not a repeat of the last one.
+                String.valueOf(request.selectedProductId())
         ));
     }
 

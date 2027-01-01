@@ -24,7 +24,8 @@ class DataSeederTest {
                 11L, null, "session-seed", "COMPLETED", false, "PUBLIC", "ESTIMATED", false, false,
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, "60614", "CONVENTIONAL",
                 "PRIMARY_RESIDENCE", 30, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
-                "Market Estimate", "next", null, null, null
+                "Market Estimate", "next", null, null, null,
+                java.util.List.of(), null, null, java.util.List.of(), null
         ));
 
         CommandLineRunner runner = dataSeeder.seedData(loanQuoteRepository, loanQuoteService);

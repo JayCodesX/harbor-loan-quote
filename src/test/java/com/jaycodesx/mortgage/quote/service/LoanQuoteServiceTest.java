@@ -56,6 +56,9 @@ class LoanQuoteServiceTest {
     @Mock
     private ConsentAuditLogService consentAuditLogService;
 
+    @Mock
+    private QuoteOptionStore quoteOptionStore;
+
     @InjectMocks
     private LoanQuoteService loanQuoteService;
 
@@ -82,7 +85,8 @@ class LoanQuoteServiceTest {
         QuoteCalculationResponseDto pricingResult = new QuoteCalculationResponseDto(
                 10L, "PUBLIC", "ESTIMATED",
                 new BigDecimal("6.0500"), new BigDecimal("6.2300"), new BigDecimal("360000.00"),
-                new BigDecimal("2178.44"), new BigDecimal("99450.00"), "Market Estimate"
+                new BigDecimal("2178.44"), new BigDecimal("99450.00"), "Market Estimate",
+                java.util.List.of(), null, null, java.util.List.of(), null
         );
         when(pricingServiceClient.calculate(any(QuoteCalculationRequestDto.class))).thenReturn(pricingResult);
 
@@ -206,7 +210,8 @@ class LoanQuoteServiceTest {
         QuoteCalculationResponseDto pricingResult = new QuoteCalculationResponseDto(
                 5L, "REFINED", "LEAD_READY",
                 new BigDecimal("5.9500"), new BigDecimal("6.1300"), new BigDecimal("360000.00"),
-                new BigDecimal("2145.00"), new BigDecimal("99500.00"), "Prime"
+                new BigDecimal("2145.00"), new BigDecimal("99500.00"), "Prime",
+                java.util.List.of(), null, null, java.util.List.of(), null
         );
         when(pricingServiceClient.calculate(any(QuoteCalculationRequestDto.class))).thenReturn(pricingResult);
 

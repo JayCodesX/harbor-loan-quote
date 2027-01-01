@@ -44,7 +44,7 @@ public class AdminReportService {
     }
 
     private AdminReportResponseDto productReport(AdminReportQueryDto query) {
-        Predicate<AdminPricingProductResponseDto> filter = product -> matchesSearch(query.search(), product.programCode(), product.productName())
+        Predicate<AdminPricingProductResponseDto> filter = product -> matchesSearch(query.search(), product.programCode(), product.productName(), product.investorCode(), product.investorName())
                 && matchesProgram(query.programCode(), product.programCode())
                 && matchesActive(query.activeOnly(), product.active());
 
@@ -52,14 +52,17 @@ public class AdminReportService {
                 .filter(filter)
                 .map(product -> Map.<String, Object>of(
                         "id", product.id(),
+                        "investor", product.investorName(),
                         "programCode", product.programCode(),
+                        "termYears", product.termYears(),
                         "productName", product.productName(),
                         "baseRate", product.baseRate(),
                         "active", product.active()
                 ))
                 .toList();
 
-        return new AdminReportResponseDto("Pricing products", List.of("id", "programCode", "productName", "baseRate", "active"), rows, rows.size());
+        return new AdminReportResponseDto("Pricing products",
+                List.of("id", "investor", "programCode", "termYears", "productName", "baseRate", "active"), rows, rows.size());
     }
 
     private AdminReportResponseDto borrowerReport(AdminReportQueryDto query) {
