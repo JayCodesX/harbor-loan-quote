@@ -1,0 +1,25 @@
+# Example data. Investor names are for illustration only. All rates, prices and eligibility rules are invented and are not these companies' actual terms.
+# Sample rate sheet for Wells Fargo (investor code WELLS_FARGO). It lists only the products Wells Fargo buys.
+# Columns: productTermId,rate,price
+# rate is a percent. price is in points: positive buys the rate down, negative is a lender credit, 0.0000 is par.
+CONVENTIONAL_30,5.8750,1.6250
+CONVENTIONAL_30,6.0000,1.0000
+CONVENTIONAL_30,6.1250,0.5000
+CONVENTIONAL_30,6.2500,0.0000
+CONVENTIONAL_30,6.3750,-0.3750
+CONVENTIONAL_30,6.5000,-0.7500
+CONVENTIONAL_30,6.6250,-1.0000
+CONVENTIONAL_15,5.2500,1.6250
+CONVENTIONAL_15,5.3750,1.0000
+CONVENTIONAL_15,5.5000,0.5000
+CONVENTIONAL_15,5.6250,0.0000
+CONVENTIONAL_15,5.7500,-0.3750
+CONVENTIONAL_15,5.8750,-0.7500
+CONVENTIONAL_15,6.0000,-1.0000
+FHA_30,5.6250,1.6250
+FHA_30,5.7500,1.0000
+FHA_30,5.8750,0.5000
+FHA_30,6.0000,0.0000
+FHA_30,6.1250,-0.3750
+FHA_30,6.2500,-0.7500
+FHA_30,6.3750,-1.0000
