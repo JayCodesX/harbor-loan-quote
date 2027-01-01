@@ -7,11 +7,7 @@ test('borrower demo loads and produces a quote', async ({ page }) => {
   await page.getByRole('button', { name: /See result/i }).click()
 
   await expect(page.getByRole('heading', { name: /Initial quote result/i })).toBeVisible()
-
-  await page.waitForFunction(() => {
-    const body = document.body.innerText
-    return body.includes('Initial quote result') || body.includes('Payment breakdown')
-  })
+  await expect(page.getByRole('heading', { name: /Your \d+ loan options/i })).toBeVisible()
 })
 
 test('borrower demo redirects users to auth before personalization', async ({ page }) => {
