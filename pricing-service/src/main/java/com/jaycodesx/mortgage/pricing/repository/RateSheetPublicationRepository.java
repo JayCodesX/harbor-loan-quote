@@ -33,4 +33,7 @@ public interface RateSheetPublicationRepository extends JpaRepository<RateSheetP
      */
     List<RateSheetPublication> findByInvestorIdAndStatusOrderByEffectiveAtDesc(
             String investorId, String status);
+
+    /** Whether the investor has ever published a sheet, in any status. */
+    boolean existsByInvestorId(String investorId);
 }

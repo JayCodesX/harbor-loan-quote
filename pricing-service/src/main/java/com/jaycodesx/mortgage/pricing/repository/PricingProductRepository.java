@@ -8,7 +8,16 @@ import java.util.Optional;
 
 public interface PricingProductRepository extends JpaRepository<PricingProduct, Long> {
 
-    Optional<PricingProduct> findByProgramCodeAndActiveTrue(String programCode);
+    /** Every active product for a program at a term: one per investor that buys it. */
+    List<PricingProduct> findByProgramCodeAndTermYearsAndActiveTrueOrderByInvestorCode(String programCode, Integer termYears);
 
-    List<PricingProduct> findByActiveTrueOrderByProgramCode();
+    List<PricingProduct> findByProgramCodeAndActiveTrueOrderByTermYearsAscInvestorCodeAsc(String programCode);
+
+    List<PricingProduct> findByInvestorCodeAndActiveTrue(String investorCode);
+
+    List<PricingProduct> findByActiveTrueOrderByProgramCodeAscTermYearsAscInvestorCodeAsc();
+
+    Optional<PricingProduct> findByInvestorCodeAndProgramCodeAndTermYears(String investorCode, String programCode, Integer termYears);
+
+    List<PricingProduct> findAllByOrderByInvestorCodeAscProgramCodeAscTermYearsAsc();
 }

@@ -34,13 +34,13 @@ public class RateSheetAdminController {
             @RequestBody RateSheetPublishRequestDto request
     ) {
         serviceTokenValidator.validatePricingTokenHeader(authorizationHeader);
-        RateSheetPublication published = rateSheetService.publish(
+        RateSheetPublication published = AdminRequests.call(() -> rateSheetService.publish(
                 request.investorId(),
                 request.effectiveAt(),
                 request.expiresAt(),
                 request.source(),
                 request.entries()
-        );
+        ));
         return ResponseEntity.status(HttpStatus.CREATED).body(RateSheetPublishResponseDto.from(published));
     }
 }
