@@ -207,6 +207,16 @@ class McpQuoteMatchesWebQuoteIntegrationTest {
     }
 
     @Test
+    void theTimeAQuoteWasPricedReachesTheAgentAsTextItCanRead() throws Exception {
+        JsonNode mcp = agentQuote(new BigDecimal("525000"), new BigDecimal("60000"), "CONVENTIONAL",
+                "PRIMARY_RESIDENCE", 30);
+
+        // Not an array of numbers such as [2027,1,2,2,13,16,454941000].
+        assertThat(mcp.get("pricedAt").isTextual()).as("pricedAt: %s", mcp.get("pricedAt")).isTrue();
+        assertThat(mcp.get("pricedAt").asText()).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?");
+    }
+
+    @Test
     void aRequestWithoutAKeyIsRefusedBeforeASessionOpens() throws Exception {
         HttpResponse<Void> response = http.send(
                 HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))

@@ -13,7 +13,6 @@ import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -122,7 +121,8 @@ public class MortgagePricingTools {
                         .map(product -> new NotOffered(product.investorCode(), product.investorName(),
                                 product.productName(), product.reasons()))
                         .toList(),
-                decision.pricedAt());
+                // As text. Left as a date-time object it reached the agent as an array of numbers.
+                decision.pricedAt() == null ? null : decision.pricedAt().toString());
     }
 
     /**
@@ -350,7 +350,7 @@ public class MortgagePricingTools {
             String suggestedInvestor,
             String suggestionReason,
             List<NotOffered> notOffered,
-            LocalDateTime pricedAt
+            String pricedAt
     ) {
     }
 }
