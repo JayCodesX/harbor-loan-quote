@@ -53,6 +53,7 @@ ADRs are grouped by delivery phase:
 | [0053](./phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md) | Secure and Rate-Limit the Agent-Facing MCP Boundary — API Key + Bucket4j | Accepted | 2026-07-09 |
 | [0054](./phase-4-ai-integration/0054-mcp-client-agent-demo.md) | MCP Client Demo — an LLM Agent Calling the Pricing Tools (Ollama) | Accepted | 2026-07-09 |
 | [0059](./phase-4-ai-integration/0059-user-api-keys-for-the-agent-boundary.md) | Each Account Holder Gets Their Own API Keys for the Agent Boundary | Accepted | 2027-01-01 |
+| [0060](./phase-4-ai-integration/0060-streamable-http-through-the-edge.md) | The Agent Endpoint Moves to Streamable HTTP and Is Served Through the Edge | Accepted | 2027-01-01 |
 
 ---
 

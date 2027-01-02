@@ -52,7 +52,7 @@ The [`.env.integration`](../.env.integration) file switches the transport to SQS
 - Health: `https://localhost:8443/actuator/health`
 - RabbitMQ management UI: `http://localhost:15672` (guest/guest)
 - Grafana (traces/metrics, when `otel-lgtm` is up): `http://localhost:3000`
-- MCP endpoint (when enabled, on pricing-service): `http://localhost:8084/sse` (requires `X-API-Key`)
+- MCP endpoint (Streamable HTTP, through the edge): `http://localhost:8088/mcp` or `https://localhost:8443/mcp` (requires an account holder's API key as `X-API-Key`). See [Connect an AI client](./connect-an-ai-client.md)
 
 If local TLS certs are missing:
 

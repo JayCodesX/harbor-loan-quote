@@ -1,7 +1,7 @@
 # ADR 0051: Expose the Pricing Engine to AI Agents via a Model Context Protocol (MCP) Server
 
 ## Status
-Accepted
+Accepted. The transport chosen here (SSE on `/sse` and `/mcp/message`) was replaced by Streamable HTTP on `/mcp` in [ADR-0060](./0060-streamable-http-through-the-edge.md). The tools and the reasons for MCP are unchanged.
 
 ## Date
 2026-07-09

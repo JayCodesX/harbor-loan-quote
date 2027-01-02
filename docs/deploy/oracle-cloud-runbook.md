@@ -7,7 +7,7 @@ closed). See ADR-0055 for why this topology.
 ```
 Internet ──TLS──► Cloudflare edge ──tunnel (outbound from the VM)──► cloudflared
    oraroute.com ─────────────────────────────────► edge-tunnel (nginx :80) ─► web / api / admin
-   pricing.oraroute.com ──────────────────────────► pricing-service:8084 (MCP)
+   pricing.oraroute.com/mcp ──► edge-tunnel ──────► pricing-service:8084 (MCP, /mcp only)
 ```
 
 **What you need:** an Oracle Cloud account, a domain on Cloudflare (`oraroute.com`),
@@ -111,8 +111,11 @@ curl -sI https://oraroute.com | head -1                      # 200/301 from the 
 curl -s https://oraroute.com/actuator/health                 # {"status":"UP"}
 
 # MCP server, its own subdomain:
-curl -s -o /dev/null -w "%{http_code}\n" https://pricing.oraroute.com/sse          # 401 (no key) = gateway working
-curl -s -o /dev/null -w "%{http_code}\n" -H "X-API-Key: <your key>" https://pricing.oraroute.com/sse   # 200
+INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
+H='-H Content-Type:application/json -H Accept:application/json,text/event-stream'
+curl -s -o /dev/null -w "%{http_code}\n" -X POST $H -d "$INIT" https://pricing.oraroute.com/mcp                             # 401 (no key) = gateway working
+curl -s -o /dev/null -w "%{http_code}\n" -X POST $H -d "$INIT" -H "X-API-Key: <your key>" https://pricing.oraroute.com/mcp   # 200
+curl -s -o /dev/null -w "%{http_code}\n" https://pricing.oraroute.com/internal/quotes/calculate                             # 404 = nothing else is routed
 ```
 
 Then point the **agent demo** at the deployed MCP server — a real LLM calling your
@@ -120,7 +123,7 @@ engine over the public internet:
 
 ```bash
 cd mcp-client-demo
-MCP_BASE_URL=https://pricing.oraroute.com MCP_API_KEY=<your key> \
+MCP_URL=https://pricing.oraroute.com/mcp MCP_API_KEY=<your key> \
   python3 harbor_agent_demo.py
 ```
 

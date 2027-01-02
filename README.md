@@ -26,7 +26,7 @@ The investors, rates and terms in these screenshots are the example data describ
 
 ![API keys screen listing one active and one revoked key by prefix](./docs/screenshots/api-keys.png)
 
-**AI-agent tools (MCP), experimental.** A real session against pricing-service: a request with no API key is refused, a keyed agent discovers the three tools and gets a quote with one option per investor, and an invalid request comes back as a tool error that names every problem.
+**AI-agent tools (MCP), experimental.** A real session through the edge: a request with no API key is refused, a keyed agent discovers the three tools and gets a quote with one option per investor, and an invalid request comes back as a tool error that names every problem. [Connect an AI client](./docs/connect-an-ai-client.md) has the steps for Claude Code and Claude Desktop.
 
 ![MCP session: key check, tool discovery, a rate quote with its options, and a rejected invalid request](./docs/screenshots/mcp-session.png)
 
@@ -38,10 +38,10 @@ The investors, rates and terms in these screenshots are the example data describ
 - **Security:** self-issued JWTs for users, role checks for admin endpoints, and service-to-service JWTs validated on issuer, audience, scope and type. A quote is readable only by the session or user that owns it.
 - **Tested:** JUnit unit tests and Testcontainers integration tests (real MySQL and Redpanda) across the three services, frontend unit tests, and a Playwright end-to-end suite. GitHub Actions runs the JUnit and frontend suites on every push and pull request.
 - **Multi-investor pricing:** a quote returns one option per loan product the borrower qualifies for. Each option is priced from its own investor's active rate sheet, and records the rate sheet, terms version and markup version that produced it ([ADR-0057](./docs/adr/phase-2-pricing-engine/0057-multi-investor-quote-options.md), [ADR-0058](./docs/adr/phase-2-pricing-engine/0058-versioned-product-terms-and-markup.md)). See [How A Quote Is Priced](#how-a-quote-is-priced).
-- **Decision-driven:** 58 [ADRs](./docs/adr) capture the design reasoning behind the system.
+- **Decision-driven:** 59 [ADRs](./docs/adr) capture the design reasoning behind the system.
 
 ### Experimental (off by default, see [Status](#status-and-known-limits))
-- **AI-agent tools (MCP):** pricing-service exposes its engine to LLM agents as typed **Model Context Protocol** tools via Spring AI ([ADR-0051](./docs/adr/phase-4-ai-integration/0051-expose-pricing-via-mcp.md)), behind API-key auth and per-key rate limiting ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md)). A [client demo](./mcp-client-demo) drives it with any OpenAI-compatible model ([ADR-0054](./docs/adr/phase-4-ai-integration/0054-mcp-client-agent-demo.md)).
+- **AI-agent tools (MCP):** pricing-service exposes its engine to LLM agents as typed **Model Context Protocol** tools via Spring AI ([ADR-0051](./docs/adr/phase-4-ai-integration/0051-expose-pricing-via-mcp.md)), behind API-key auth and per-key rate limiting ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md)), over Streamable HTTP at `/mcp` on the edge ([ADR-0060](./docs/adr/phase-4-ai-integration/0060-streamable-http-through-the-edge.md)). A [client demo](./mcp-client-demo) drives it with any OpenAI-compatible model ([ADR-0054](./docs/adr/phase-4-ai-integration/0054-mcp-client-agent-demo.md)).
 - **Event streaming (Kafka / Redpanda):** rate-sheet activations fan out to two independent consumer groups (audit and SSE push), alongside RabbitMQ for work queues ([ADR-0052](./docs/adr/phase-2-pricing-engine/0052-kafka-rate-change-event-stream.md)).
 - **Tracing:** pricing-service and notification-service export OpenTelemetry traces to a local Grafana stack ([ADR-0030](./docs/adr/phase-3-scale-and-operations/0030-observability-strategy.md)).
 - **OIDC sign-in (Keycloak)** and a **cloud deploy kit** for Oracle Cloud behind a Cloudflare Tunnel ([ADR-0055](./docs/adr/phase-3-scale-and-operations/0055-oracle-cloud-cloudflare-tunnel-deployment.md)).
@@ -60,7 +60,7 @@ Checked end to end on 2026-12-31 against a fresh clone.
 - Product terms and investor markup are versioned by effective time. A new version changes eligibility or cost from its effective time onward, and a quote priced earlier still names the version it was priced under.
 
 **Works when switched on:**
-- **MCP:** the three tools, the API-key check and the per-key rate limit. It is reachable only inside the Docker network: no compose file publishes the port. The Cloudflare Tunnel example (`cloudflared/config.example.yml`) routes only the two MCP paths, `/sse` and `/mcp/**`, on their own hostname, and no other pricing-service path.
+- **MCP:** the three tools, the API-key check and the per-key rate limit, over Streamable HTTP. The edge serves it at `/mcp` (`http://localhost:8088/mcp` on your machine) and routes nothing else of pricing-service, which still publishes no port. Claude Code connects to that URL, and Claude Desktop reaches it through a small local bridge: see [Connect an AI client](./docs/connect-an-ai-client.md), which also says what was proven and how. A client that connects from the internet, such as a claude.ai custom connector, needs a deployed stack. The Cloudflare Tunnel example (`cloudflared/config.example.yml`) routes the single path `/mcp` to the edge for that. That deployed path was not exercised from claude.ai.
 - **Kafka stream:** topic, both consumer groups, audit rows and browser alerts (`APP_KAFKA_ENABLED=true`).
 - **Tracing:** traces from pricing-service and notification-service, including one that follows a rate-sheet activation through Kafka into the consumers. harbor-api is not instrumented yet, so no trace covers a borrower request from the edge.
 
@@ -192,7 +192,7 @@ Owns:
 - pricing metrics
 - rate-sheet-activated event publishing to RabbitMQ **and Kafka**
 - the **`rate-change-audit`** Kafka consumer (durable rate-change audit log)
-- the **MCP server**: `@Tool`-annotated adapters over the pricing engine, an API-key + Bucket4j rate-limit gateway on `/sse` and `/mcp/**`
+- the **MCP server**: `@Tool`-annotated adapters over the pricing engine, an API-key + Bucket4j rate-limit gateway on `/mcp`
 
 ### `notification-service`
 Owns:
@@ -258,15 +258,17 @@ The SQS adapter and LocalStack container exist behind the `integration` profile.
 `pricing-service` exposes its pricing engine to AI agents over the **Model Context Protocol** using Spring AI ([ADR-0051](./docs/adr/phase-4-ai-integration/0051-expose-pricing-via-mcp.md)). Business capabilities are thin `@Tool` adapters over the existing `QuotePricingService`, so the agent contract is decoupled from internals; no pricing logic is reimplemented.
 
 - **Tools:** `getRateQuote`, `listLoanPrograms`, `getLoanProgramDetails`
-- **Transport:** SSE over Spring MVC (`GET /sse`, `POST /mcp/message`)
-- **Security ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md), [ADR-0059](./docs/adr/phase-4-ai-integration/0059-user-api-keys-for-the-agent-boundary.md)):** a scoped filter on `/sse` + `/mcp/**` checks every request for an account holder's API key, then its scope, then a per-key Bucket4j rate limit, before the pricing engine is reached
+- **Transport:** Streamable HTTP, the current MCP transport, on one endpoint: `POST /mcp` for every message, `GET /mcp` for an optional listening stream, `DELETE /mcp` to end the session ([ADR-0060](./docs/adr/phase-4-ai-integration/0060-streamable-http-through-the-edge.md)). The older SSE transport (`/sse`, `/mcp/message`) is no longer served
+- **Security ([ADR-0053](./docs/adr/phase-4-ai-integration/0053-secure-and-rate-limit-the-mcp-boundary.md), [ADR-0059](./docs/adr/phase-4-ai-integration/0059-user-api-keys-for-the-agent-boundary.md)):** a scoped filter on `/mcp` checks every request for an account holder's API key, then its scope, then a per-key Bucket4j rate limit, before the pricing engine is reached
 - **API keys:** a signed-in user creates, lists and revokes their own keys under "API keys" in the borrower app. A key is shown once and stored as a SHA-256 hash. It carries scopes, an optional expiry and its own rate limit, and is accepted as `X-API-Key` or as `Authorization: Bearer`. Revoking works on the agent's next message. There is no shared key and no key in configuration. Created, revoked, refused and rate-limited events are recorded by key id
 - **Results:** `getRateQuote` returns the same options the web app shows: one per product the scenario qualifies for, each with its investor, rate, payment, cash to close, markup, pros and cons, plus the suggested option and its reason. Products that were not offered come back with the reason. `listLoanPrograms` returns one entry per investor and term.
 - **Input checks:** `getRateQuote` applies the same rules as the public quote API (positive price, down payment below the price, 5-digit ZIP, term of 1 to 40 years) and also requires an active loan program offered at the requested term. A bad call returns a tool error that lists every problem, so an agent never receives a quote for an invalid request.
 - **Agent guidance:** when a session opens, the server tells the agent to take every rate, limit and eligibility answer from `getRateQuote` and never from general knowledge. The two catalog tools say they carry no eligibility limits. This matters: run with a real model, an earlier version answered a jumbo question from memory with a loan limit that is not this catalog's.
 - **Agent and web agree:** an integration test prices seven scenarios through the web path and through a real MCP session and requires every figure, id, pro, con and refusal reason to match.
 - **Config:** `HARBOR_MCP_ENABLED` (on unless set to `false`), `HARBOR_MCP_RPM` (default per-key limit)
-- **Reach:** pricing-service listens on the Docker network only. To call the tools from the host, publish port 8084 yourself or run pricing-service with `mvn spring-boot:run`, as the client demo does. In the tunnel deployment only `/sse` and `/mcp/**` are routed to pricing-service; its `/internal/**` and `/actuator/**` paths are not public.
+- **Reach:** the nginx edge routes one path to pricing-service, `/mcp`, behind its own rate limit. Nothing else of pricing-service is routed (`/internal/**`, `/actuator/**`), and it publishes no port. Locally the edge answers `/mcp` on plain HTTP as well (`http://localhost:8088/mcp`), because MCP clients refuse the self-signed local certificate. The deployed configs serve it over HTTPS only.
+- **Connecting a client:** [Connect an AI client](./docs/connect-an-ai-client.md) covers Claude Code (URL and header), Claude Desktop (through [`harbor_stdio_bridge.py`](./mcp-client-demo/harbor_stdio_bridge.py), for clients that can only start a local program) and custom connectors (deployed stack only).
+- **Shutdown:** agents' sessions are closed before the web server waits for open requests, so a stop or deploy does not sit out the shutdown timeout while an agent is connected.
 
 A **provider-agnostic client demo** ([`mcp-client-demo/`](./mcp-client-demo), [ADR-0054](./docs/adr/phase-4-ai-integration/0054-mcp-client-agent-demo.md)) lets any OpenAI-compatible model (Ollama, OpenAI, Groq, …) discover the tools and call them to answer a natural-language mortgage question:
 
@@ -477,7 +479,7 @@ The suite changes pricing data as it runs: it publishes a Freddie Mac rate sheet
 
 The admin tests sign in as the seeded local admin. Its password is not in the repository, so set `E2E_ADMIN_PASSWORD` to the value you gave `APP_SEED_ADMIN_PASSWORD`. Set `E2E_ADMIN_EMAIL` and `E2E_BASE_URL` as well to point the suite at another environment.
 
-The API key tests register new accounts as they run. One of them also opens an MCP session with a key made in the browser and checks that revoking it shuts the session out. It needs pricing-service reachable from the test machine, which no compose file arranges, so it is skipped unless `E2E_MCP_URL` is set (for example `http://localhost:8084` with that port published).
+The API key tests register new accounts as they run. One of them opens an MCP session through the edge with a key made in the browser, lists the tools, and checks that revoking the key shuts that session out. Another checks that no other path of pricing-service is behind the edge.
 
 Run against the full integration stack:
 ```bash
@@ -729,9 +731,10 @@ nginx/default.tunnel.conf # TLS-free routing for the tunnel deploy
 - `GET /api/metrics/admin/summary`
 - `POST /api/metrics/quotes/sessions/authenticated`
 
-### MCP (agent-facing, on pricing-service, requires an account holder's API key)
-- `GET /sse`: open the MCP session (SSE)
-- `POST /mcp/message`: JSON-RPC channel (`tools/list`, `tools/call`)
+### MCP (agent-facing, through the edge, requires an account holder's API key)
+- `POST /mcp`: every JSON-RPC message (`initialize`, `tools/list`, `tools/call`), answered on the same request
+- `GET /mcp`: optional listening stream for a session
+- `DELETE /mcp`: end the session
 
 ## Build And Test
 

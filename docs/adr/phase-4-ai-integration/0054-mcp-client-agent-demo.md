@@ -1,7 +1,7 @@
 # ADR 0054: MCP Client Demo — an LLM Agent Calling the Pricing Tools
 
 ## Status
-Accepted
+Accepted. The client now speaks Streamable HTTP instead of the SSE transport described here ([ADR-0060](./0060-streamable-http-through-the-edge.md)). Everything else stands.
 
 ## Date
 2026-07-09
