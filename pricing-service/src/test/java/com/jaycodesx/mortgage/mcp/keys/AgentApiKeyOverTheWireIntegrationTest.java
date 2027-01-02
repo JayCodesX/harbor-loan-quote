@@ -9,8 +9,12 @@ import com.jaycodesx.mortgage.mcp.keys.AgentApiKeyEvent.Type;
 import com.jaycodesx.mortgage.pricing.service.PricingCacheService;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
-import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
+import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
+import io.modelcontextprotocol.client.transport.ServerParameters;
+import io.modelcontextprotocol.client.transport.StdioClientTransport;
+import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,8 +26,9 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-import java.io.InputStream;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -75,6 +80,10 @@ class AgentApiKeyOverTheWireIntegrationTest {
     @Autowired
     AgentApiKeyService service;
 
+    private static final String INITIALIZE = """
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26",
+            "capabilities":{},"clientInfo":{"name":"key-test","version":"1"}}}""";
+
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient http = HttpClient.newHttpClient();
     private String owner;
@@ -124,7 +133,7 @@ class AgentApiKeyOverTheWireIntegrationTest {
     void theKeyIsAcceptedAsABearerTokenToo() throws Exception {
         String key = createKey(owner, "Connector", List.of("pricing:read"), null).get("key").asText();
 
-        assertThat(openStream("Authorization", "Bearer " + key)).isEqualTo(200);
+        assertThat(openSession("Authorization", "Bearer " + key)).isEqualTo(200);
     }
 
     @Test
@@ -151,7 +160,7 @@ class AgentApiKeyOverTheWireIntegrationTest {
         }
 
         // And it cannot open a new session.
-        assertThat(openStream("X-API-Key", key)).isEqualTo(401);
+        assertThat(openSession("X-API-Key", key)).isEqualTo(401);
         assertThat(service.events(id)).extracting(AgentApiKeyEvent::getEventType)
                 .containsSubsequence(Type.CREATED, Type.SESSION_OPENED, Type.REVOKED, Type.REFUSED_REVOKED);
     }
@@ -166,14 +175,14 @@ class AgentApiKeyOverTheWireIntegrationTest {
         HttpResponse<String> attempt = revoke(created.get("id").asLong(), intruder);
 
         assertThat(attempt.statusCode()).isEqualTo(404);
-        assertThat(openStream("X-API-Key", created.get("key").asText())).isEqualTo(200);
+        assertThat(openSession("X-API-Key", created.get("key").asText())).isEqualTo(200);
     }
 
     @Test
     void aKeyWithoutThePricingScopeCannotReachThePricingTools() throws Exception {
         String key = createKey(owner, "Staff only", List.of("staff:read"), null).get("key").asText();
 
-        assertThat(openStream("X-API-Key", key)).isEqualTo(403);
+        assertThat(openSession("X-API-Key", key)).isEqualTo(403);
     }
 
     @Test
@@ -190,9 +199,73 @@ class AgentApiKeyOverTheWireIntegrationTest {
 
     @Test
     void aMadeUpKeyAndNoKeyAreBothRefused() throws Exception {
-        assertThat(openStream("X-API-Key", "hbr_aaaaaaaa_" + "A".repeat(43))).isEqualTo(401);
-        assertThat(openStream("X-API-Key", "test-key-123")).isEqualTo(401);
-        assertThat(openStream(null, null)).isEqualTo(401);
+        assertThat(openSession("X-API-Key", "hbr_aaaaaaaa_" + "A".repeat(43))).isEqualTo(401);
+        assertThat(openSession("X-API-Key", "test-key-123")).isEqualTo(401);
+        assertThat(openSession(null, null)).isEqualTo(401);
+    }
+
+    @Test
+    void theRetiredSseTransportIsNotServedAnyMore() throws Exception {
+        String key = createKey(owner, "Old client", List.of("pricing:read"), null).get("key").asText();
+
+        for (String path : List.of("/sse", "/mcp/message")) {
+            int status = http.send(
+                    HttpRequest.newBuilder(uri(path)).header("X-API-Key", key).GET().build(),
+                    HttpResponse.BodyHandlers.discarding()).statusCode();
+            assertThat(status).as(path).isIn(404, 405);
+        }
+    }
+
+    @Test
+    void endingASessionWithTheKeyClosesItForGood() throws Exception {
+        String key = createKey(owner, "My laptop", List.of("pricing:read"), null).get("key").asText();
+        HttpResponse<String> opened = http.send(mcp(key, null).POST(HttpRequest.BodyPublishers.ofString(INITIALIZE)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(opened.statusCode()).isEqualTo(200);
+        String sessionId = opened.headers().firstValue("Mcp-Session-Id").orElseThrow();
+
+        // Ending it needs the key like everything else.
+        assertThat(http.send(HttpRequest.newBuilder(uri("/mcp")).header("Mcp-Session-Id", sessionId).DELETE().build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+        assertThat(http.send(mcp(key, sessionId).DELETE().build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
+
+        // The session is gone: the next message on it is not found.
+        assertThat(http.send(mcp(key, sessionId).POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}")).build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aClientThatCanOnlyStartALocalProgramReachesTheToolsThroughTheBridge() throws Exception {
+        String key = createKey(owner, "Claude Desktop", List.of("pricing:read"), null).get("key").asText();
+
+        McpSyncClient desktop = throughTheBridge(key);
+        try {
+            assertThat(desktop.initialize().instructions()).contains("getRateQuote");
+            assertThat(desktop.listTools().tools()).hasSize(3);
+            CallToolResult quote = desktop.callTool(new CallToolRequest("getRateQuote", Map.of(
+                    "homePrice", 525000, "downPayment", 60000, "zipCode", "89101",
+                    "loanProgram", "CONVENTIONAL", "propertyUse", "PRIMARY_RESIDENCE", "termYears", 30)));
+            assertThat(quote.isError()).as("tool error: %s", quote.content()).isNotEqualTo(Boolean.TRUE);
+            assertThat(quote.content().toString()).contains("estimatedMonthlyPayment").contains("Wells Fargo");
+        } finally {
+            desktop.closeGracefully();
+        }
+
+        assertThat(listKeys(owner).get(0).get("lastUsedAt").isNull()).isFalse();
+    }
+
+    @Test
+    void theBridgeTellsTheClientWhyWhenTheKeyIsRefused() throws Exception {
+        McpSyncClient desktop = throughTheBridge("hbr_aaaaaaaa_" + "A".repeat(43));
+        try {
+            // The client wraps the reason it was given. It has to be in there.
+            assertThatThrownBy(desktop::initialize)
+                    .hasStackTraceContaining("Harbor refused the API key");
+        } finally {
+            desktop.close();
+        }
     }
 
     @Test
@@ -256,33 +329,64 @@ class AgentApiKeyOverTheWireIntegrationTest {
     }
 
     private McpSyncClient agent(String header, String value) {
-        return McpClient.sync(HttpClientSseClientTransport.builder("http://localhost:" + port)
+        return McpClient.sync(HttpClientStreamableHttpTransport.builder("http://localhost:" + port)
+                        .endpoint("/mcp")
                         .customizeRequest(request -> request.header(header, value))
                         .build())
                 .requestTimeout(Duration.ofSeconds(10))
                 .build();
     }
 
-    /** Opens the event stream with the given header and returns the status, then hangs up. */
-    private int openStream(String header, String value) throws Exception {
-        HttpRequest.Builder request = HttpRequest.newBuilder(uri("/sse")).GET();
+    /** Asks to open a session with the given header and returns the status the caller gets. */
+    private int openSession(String header, String value) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri("/mcp"))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .POST(HttpRequest.BodyPublishers.ofString(INITIALIZE));
         if (header != null) {
             request.header(header, value);
         }
-        HttpResponse<InputStream> response = http.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
-        response.body().close();
-        return response.statusCode();
+        return http.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
     }
 
     /** A message with no session behind it. Only the gateway's answer matters to the caller. */
     private int postMessage(String key) throws Exception {
         return http.send(
-                HttpRequest.newBuilder(uri("/mcp/message?sessionId=none"))
+                HttpRequest.newBuilder(uri("/mcp"))
                         .header("Content-Type", "application/json")
+                        .header("Accept", "application/json, text/event-stream")
+                        .header("Mcp-Session-Id", "no-such-session")
                         .header("X-API-Key", key)
                         .POST(HttpRequest.BodyPublishers.ofString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"))
                         .build(),
                 HttpResponse.BodyHandlers.discarding()).statusCode();
+    }
+
+    /**
+     * A real MCP client talking over standard input and output to the bridge program, the way
+     * a client configured with a command (and not a URL) starts it.
+     */
+    private McpSyncClient throughTheBridge(String key) {
+        Path bridge = Path.of("..", "mcp-client-demo", "harbor_stdio_bridge.py").toAbsolutePath().normalize();
+        assertThat(Files.exists(bridge)).as("bridge program at %s", bridge).isTrue();
+        ServerParameters program = ServerParameters.builder("python3")
+                .args(bridge.toString())
+                .env(Map.of("MCP_URL", "http://localhost:" + port + "/mcp", "MCP_API_KEY", key))
+                .build();
+        return McpClient.sync(new StdioClientTransport(program, new JacksonMcpJsonMapper(new ObjectMapper())))
+                .requestTimeout(Duration.ofSeconds(20))
+                .build();
+    }
+
+    private HttpRequest.Builder mcp(String key, String sessionId) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri("/mcp"))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .header("X-API-Key", key);
+        if (sessionId != null) {
+            request.header("Mcp-Session-Id", sessionId);
+        }
+        return request;
     }
 
     private URI uri(String path) {

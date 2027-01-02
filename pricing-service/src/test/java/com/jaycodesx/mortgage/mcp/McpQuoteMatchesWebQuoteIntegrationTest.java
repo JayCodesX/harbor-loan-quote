@@ -9,7 +9,7 @@ import com.jaycodesx.mortgage.mcp.keys.AgentApiKeyService;
 import com.jaycodesx.mortgage.pricing.service.PricingCacheService;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
-import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
+import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.InitializeResult;
@@ -52,7 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * database and the example catalog:
  * <ul>
  *   <li>the web path is the HTTP call harbor-api makes, {@code POST /internal/quotes/calculate};</li>
- *   <li>the agent path is a real MCP session (open {@code /sse}, initialize, {@code tools/call})
+ *   <li>the agent path is a real MCP session (Streamable HTTP on {@code /mcp}: initialize, {@code tools/call})
  *       through the API-key gateway, with a key issued to an account for the test.</li>
  * </ul>
  * Every figure, id, pro, con and reason the agent receives must equal what the web path returned
@@ -90,6 +90,10 @@ class McpQuoteMatchesWebQuoteIntegrationTest {
     @LocalServerPort
     int port;
 
+    private static final String INITIALIZE = """
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26",
+            "capabilities":{},"clientInfo":{"name":"no-key-test","version":"1"}}}""";
+
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient http = HttpClient.newHttpClient();
     @Autowired
@@ -102,7 +106,8 @@ class McpQuoteMatchesWebQuoteIntegrationTest {
     void openAgentSession() {
         String key = apiKeys.issue("parity-" + UUID.randomUUID() + "@example.com", "Parity test",
                 Set.of(AgentApiKeyService.SCOPE_PRICING_READ), null, null).key();
-        agent = McpClient.sync(HttpClientSseClientTransport.builder("http://localhost:" + port)
+        agent = McpClient.sync(HttpClientStreamableHttpTransport.builder("http://localhost:" + port)
+                        .endpoint("/mcp")
                         .customizeRequest(request -> request.header("X-API-Key", key))
                         .build())
                 .requestTimeout(Duration.ofSeconds(20))
@@ -204,7 +209,11 @@ class McpQuoteMatchesWebQuoteIntegrationTest {
     @Test
     void aRequestWithoutAKeyIsRefusedBeforeASessionOpens() throws Exception {
         HttpResponse<Void> response = http.send(
-                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/sse")).GET().build(),
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/mcp"))
+                        .header("Content-Type", "application/json")
+                        .header("Accept", "application/json, text/event-stream")
+                        .POST(HttpRequest.BodyPublishers.ofString(INITIALIZE))
+                        .build(),
                 HttpResponse.BodyHandlers.discarding());
 
         assertThat(response.statusCode()).isEqualTo(401);

@@ -55,7 +55,7 @@ class McpGatewayFilterTest {
     @Test
     void requestWithoutAKeyIsRejected() throws Exception {
         MockFilterChain chain = new MockFilterChain();
-        MockHttpServletResponse response = call(filter(true, 5), "GET", "/sse", null, chain);
+        MockHttpServletResponse response = call(filter(true, 5), "POST", "/mcp", null, chain);
 
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(chain.getRequest()).isNull();
@@ -64,7 +64,7 @@ class McpGatewayFilterTest {
     @Test
     void requestWithAKeyTheServiceDoesNotAcceptIsRejected() throws Exception {
         MockFilterChain chain = new MockFilterChain();
-        MockHttpServletResponse response = call(filter(true, 5), "POST", "/mcp/message", "hbr_zzzzzzzz_revoked", chain);
+        MockHttpServletResponse response = call(filter(true, 5), "POST", "/mcp", "hbr_zzzzzzzz_revoked", chain);
 
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(response.getErrorMessage()).isEqualTo("Missing or invalid API key");
@@ -74,7 +74,7 @@ class McpGatewayFilterTest {
     @Test
     void requestWithAnAcceptedKeyReachesTheServerAndCarriesItsCaller() throws Exception {
         MockFilterChain chain = new MockFilterChain();
-        MockHttpServletResponse response = call(filter(true, 5), "POST", "/mcp/message", KEY, chain);
+        MockHttpServletResponse response = call(filter(true, 5), "POST", "/mcp", KEY, chain);
 
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat(chain.getRequest()).isNotNull();
@@ -87,7 +87,7 @@ class McpGatewayFilterTest {
 
     @Test
     void theKeyIsAlsoAcceptedAsABearerToken() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp/message");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp");
         request.addHeader("Authorization", "Bearer " + KEY);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
@@ -101,7 +101,7 @@ class McpGatewayFilterTest {
     @Test
     void aKeyWithoutThePricingScopeIsForbiddenAndTheRefusalIsRecorded() throws Exception {
         MockFilterChain chain = new MockFilterChain();
-        MockHttpServletResponse response = call(filter(true, 5), "POST", "/mcp/message", STAFF_ONLY_KEY, chain);
+        MockHttpServletResponse response = call(filter(true, 5), "POST", "/mcp", STAFF_ONLY_KEY, chain);
 
         assertThat(response.getStatus()).isEqualTo(403);
         assertThat(response.getErrorMessage()).contains("pricing:read");
@@ -114,10 +114,10 @@ class McpGatewayFilterTest {
         McpGatewayFilter filter = filter(true, 3);
 
         for (int i = 0; i < 3; i++) {
-            assertThat(call(filter, "POST", "/mcp/message", KEY).getStatus()).isEqualTo(200);
+            assertThat(call(filter, "POST", "/mcp", KEY).getStatus()).isEqualTo(200);
         }
         MockFilterChain blockedChain = new MockFilterChain();
-        MockHttpServletResponse blocked = call(filter, "POST", "/mcp/message", KEY, blockedChain);
+        MockHttpServletResponse blocked = call(filter, "POST", "/mcp", KEY, blockedChain);
 
         assertThat(blocked.getStatus()).isEqualTo(429);
         assertThat(blocked.getContentAsString()).contains("Rate limit exceeded");
@@ -129,28 +129,51 @@ class McpGatewayFilterTest {
     void eachKeyHasItsOwnBudget() throws Exception {
         McpGatewayFilter filter = filter(true, 1);
 
-        assertThat(call(filter, "POST", "/mcp/message", KEY).getStatus()).isEqualTo(200);
-        assertThat(call(filter, "POST", "/mcp/message", KEY).getStatus()).isEqualTo(429);
-        assertThat(call(filter, "POST", "/mcp/message", OTHER_KEY).getStatus()).isEqualTo(200);
+        assertThat(call(filter, "POST", "/mcp", KEY).getStatus()).isEqualTo(200);
+        assertThat(call(filter, "POST", "/mcp", KEY).getStatus()).isEqualTo(429);
+        assertThat(call(filter, "POST", "/mcp", OTHER_KEY).getStatus()).isEqualTo(200);
     }
 
     @Test
     void aKeyWithItsOwnLimitUsesThatLimitAndNotTheDefault() throws Exception {
         McpGatewayFilter filter = filter(true, 50);
 
-        assertThat(call(filter, "POST", "/mcp/message", SLOW_KEY).getStatus()).isEqualTo(200);
-        assertThat(call(filter, "POST", "/mcp/message", SLOW_KEY).getStatus()).isEqualTo(429);
+        assertThat(call(filter, "POST", "/mcp", SLOW_KEY).getStatus()).isEqualTo(200);
+        assertThat(call(filter, "POST", "/mcp", SLOW_KEY).getStatus()).isEqualTo(429);
     }
 
     @Test
     void openingASessionIsRecordedAndAMessageIsNot() throws Exception {
         McpGatewayFilter filter = filter(true, 5);
 
-        call(filter, "POST", "/mcp/message", KEY);
+        MockHttpServletRequest message = new MockHttpServletRequest("POST", "/mcp");
+        message.addHeader(McpGatewayFilter.API_KEY_HEADER, KEY);
+        message.addHeader(McpGatewayFilter.SESSION_HEADER, "a-session-id");
+        filter.doFilter(message, new MockHttpServletResponse(), new MockFilterChain());
         verify(apiKeys, never()).record(anyLong(), eq(Type.SESSION_OPENED), any());
 
-        call(filter, "GET", "/sse", KEY);
+        // The first request of a session is the only one with no session id yet.
+        call(filter, "POST", "/mcp", KEY);
         verify(apiKeys).record(1L, Type.SESSION_OPENED, null);
+    }
+
+    @Test
+    void theListeningStreamAndTheSessionEndAreGuardedToo() throws Exception {
+        McpGatewayFilter filter = filter(true, 5);
+
+        assertThat(call(filter, "GET", "/mcp", null).getStatus()).isEqualTo(401);
+        assertThat(call(filter, "DELETE", "/mcp", null).getStatus()).isEqualTo(401);
+        assertThat(call(filter, "POST", "/mcp/anything", null).getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void theRetiredSsePathIsNoLongerAnMcpPath() throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        call(filter(true, 5), "GET", "/sse", null, chain);
+
+        // Not guarded because nothing is served there any more: it falls through to a 404.
+        assertThat(chain.getRequest()).isNotNull();
+        verify(apiKeys, never()).authenticate(any());
     }
 
     @Test
@@ -166,7 +189,7 @@ class McpGatewayFilterTest {
     @Test
     void whenTheGatewayIsSwitchedOffEverythingPassesThrough() throws Exception {
         MockFilterChain chain = new MockFilterChain();
-        MockHttpServletResponse response = call(filter(false, 5), "GET", "/sse", null, chain);
+        MockHttpServletResponse response = call(filter(false, 5), "POST", "/mcp", null, chain);
 
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat(chain.getRequest()).isNotNull();
@@ -176,7 +199,7 @@ class McpGatewayFilterTest {
     void theGatewayIsOnUnlessItIsSwitchedOff() throws Exception {
         McpGatewayFilter filter = new McpGatewayFilter(new McpSecurityProperties(null, 0), apiKeys);
 
-        assertThat(call(filter, "GET", "/sse", null).getStatus()).isEqualTo(401);
+        assertThat(call(filter, "POST", "/mcp", null).getStatus()).isEqualTo(401);
     }
 
     private McpGatewayFilter filter(boolean enabled, int requestsPerMinute) {

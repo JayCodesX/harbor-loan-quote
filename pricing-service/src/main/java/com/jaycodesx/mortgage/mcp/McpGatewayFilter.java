@@ -23,8 +23,9 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * The boundary in front of the agent-facing MCP endpoints (ADR-0053, ADR-0059).
  *
- * <p>It guards only the MCP transport paths, {@code /sse} and {@code /mcp/**}. Everything else
- * in pricing-service has its own service-token check and is not touched here.
+ * <p>It guards only the MCP transport, which is the one Streamable HTTP endpoint {@code /mcp}
+ * (and anything below it). Everything else in pricing-service has its own service-token check
+ * and is not touched here.
  *
  * <p>Every request is checked, in this order:
  * <ol>
@@ -36,8 +37,10 @@ import java.util.concurrent.atomic.AtomicLong;
  *       reaching the database or the pricing engine.</li>
  * </ol>
  *
- * <p>Because every MCP message is its own HTTP request, a key that is revoked stops working on
- * the next message even if the agent's event stream is still open.
+ * <p>Every MCP message is its own HTTP request, and so are opening the listening stream (GET)
+ * and ending the session (DELETE). All of them come through here, so a key that is revoked stops
+ * working on the next message even if the agent's session is still open. Who is calling is
+ * always taken from the key on the request, never from the session id.
  *
  * <p>The buckets are held in memory, which is correct for one instance. Several instances would
  * move them to a shared store; ADR-0053 notes that as future work.
@@ -51,6 +54,8 @@ public class McpGatewayFilter extends OncePerRequestFilter {
     public static final String CALLER_ATTRIBUTE = "harbor.mcp.caller";
 
     static final String API_KEY_HEADER = "X-API-Key";
+    static final String SESSION_HEADER = "Mcp-Session-Id";
+    static final String MCP_ENDPOINT = "/mcp";
     private static final String BEARER = "Bearer ";
     private static final int SC_TOO_MANY_REQUESTS = 429;
     private static final Logger log = LoggerFactory.getLogger(McpGatewayFilter.class);
@@ -75,7 +80,7 @@ public class McpGatewayFilter extends OncePerRequestFilter {
             return true;
         }
         String path = request.getRequestURI();
-        return !(path.equals("/sse") || path.startsWith("/mcp/"));
+        return !(path.equals(MCP_ENDPOINT) || path.startsWith(MCP_ENDPOINT + "/"));
     }
 
     @Override
@@ -113,7 +118,8 @@ public class McpGatewayFilter extends OncePerRequestFilter {
             return;
         }
 
-        if ("GET".equals(request.getMethod()) && request.getRequestURI().equals("/sse")) {
+        // The request that opens a session is the only POST that has no session id yet.
+        if ("POST".equals(request.getMethod()) && request.getHeader(SESSION_HEADER) == null) {
             apiKeys.record(caller.keyId(), Type.SESSION_OPENED, null);
         }
         request.setAttribute(CALLER_ATTRIBUTE, caller);
