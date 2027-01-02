@@ -133,11 +133,16 @@ test('saving changed terms creates a new version that changes who qualifies', as
 
   await signInAsAdmin(page)
   await page.getByRole('button', { name: /^Pricing$/ }).click()
+  // Count the history only once this product's own versions have arrived. Counted sooner,
+  // the table can still hold the rows of the product that was selected before.
+  const versionsLoaded = page.waitForResponse((response) =>
+    /\/products\/\d+\/terms-versions$/.test(new URL(response.url()).pathname) && response.request().method() === 'GET')
   await page.getByRole('region', { name: 'Pricing products' })
     .getByRole('button', { name: /BB&T Conventional 30 Fixed/ }).click()
+  const loaded = await (await versionsLoaded).json()
   const history = page.getByRole('table', { name: 'Terms versions' })
-  await expect(history).toBeVisible()
-  const versionsBefore = await history.getByRole('row').count()
+  await expect(history.getByRole('row')).toHaveCount(loaded.length + 1)
+  const versionsBefore = loaded.length + 1
 
   try {
     // Tighten BB&T to 80% loan-to-value, effective now. The default scenario is at 88.57%.
