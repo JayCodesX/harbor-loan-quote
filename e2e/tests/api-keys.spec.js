@@ -1,9 +1,13 @@
 import { expect, test } from '@playwright/test'
 
-// Where pricing-service's MCP endpoints can be reached from the machine running the tests.
-// No compose file publishes that port, so the MCP half of these tests runs only when this is
-// set, for example E2E_MCP_URL=http://localhost:8084 with the port published.
-const MCP_URL = process.env.E2E_MCP_URL
+// The MCP endpoint is served by the same edge as the app, at /mcp (Streamable HTTP).
+const INITIALIZE = {
+  jsonrpc: '2.0',
+  id: 1,
+  method: 'initialize',
+  params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } },
+}
+const MCP_HEADERS = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }
 
 /** Registers a brand new account through the API and signs in to it through the sign-in form. */
 async function signInAsNewUser(page) {
@@ -36,15 +40,16 @@ async function createKey(page, name) {
   return key
 }
 
-/** Opens the MCP event stream with a key and returns the HTTP status, then hangs up. */
-async function openMcpSession(headers) {
-  const controller = new AbortController()
-  try {
-    const response = await fetch(`${MCP_URL}/sse`, { headers, signal: controller.signal })
-    return response.status
-  } finally {
-    controller.abort()
-  }
+/** Asks the edge to open an MCP session with the given headers. Returns the response. */
+async function openMcpSession(page, headers) {
+  return page.request.post('/mcp', { headers: { ...MCP_HEADERS, ...headers }, data: INITIALIZE })
+}
+
+/** The JSON-RPC answer in a response, which is either a JSON body or a short event stream. */
+async function rpcAnswer(response) {
+  const body = await response.text()
+  const data = body.split('\n').find((line) => line.startsWith('data:'))
+  return JSON.parse(data ? data.slice('data:'.length) : body)
 }
 
 test('the API keys screen is not offered to a visitor who is not signed in', async ({ page }) => {
@@ -105,17 +110,30 @@ test('one account does not see another account\'s keys', async ({ browser }) => 
   }
 })
 
-test('a key made in the browser opens an MCP session, and revoking it in the browser shuts it out', async ({ page }) => {
-  test.skip(!MCP_URL, 'Set E2E_MCP_URL to where pricing-service is reachable to run the MCP half.')
-
+test('a key made in the browser opens an MCP session through the edge, and revoking it shuts it out', async ({ page }) => {
   await signInAsNewUser(page)
   await openApiKeys(page)
   const key = await createKey(page, 'Agent key')
   await page.getByRole('button', { name: 'Done' }).click()
 
-  expect(await openMcpSession({})).toBe(401)
-  expect(await openMcpSession({ 'X-API-Key': key })).toBe(200)
-  expect(await openMcpSession({ Authorization: `Bearer ${key}` })).toBe(200)
+  expect((await openMcpSession(page, {})).status()).toBe(401)
+  expect((await openMcpSession(page, { Authorization: `Bearer ${key}` })).status()).toBe(200)
+
+  // A whole session: open it, then list the tools on it.
+  const opened = await openMcpSession(page, { 'X-API-Key': key })
+  expect(opened.status()).toBe(200)
+  expect((await rpcAnswer(opened)).result.serverInfo.name).toBe('harbor-pricing-mcp')
+  const session = { 'X-API-Key': key, 'Mcp-Session-Id': opened.headers()['mcp-session-id'] }
+  const listed = await page.request.post('/mcp', {
+    headers: { ...MCP_HEADERS, ...session },
+    data: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+  })
+  expect(listed.status()).toBe(200)
+  expect((await rpcAnswer(listed)).result.tools.map((tool) => tool.name).sort()).toEqual([
+    'getLoanProgramDetails',
+    'getRateQuote',
+    'listLoanPrograms',
+  ])
 
   page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: 'Revoke Agent key' }).click()
@@ -123,5 +141,21 @@ test('a key made in the browser opens an MCP session, and revoking it in the bro
   await expect(row).toContainText('Revoked')
   await expect(page.getByRole('button', { name: 'Revoke Agent key' })).toHaveCount(0)
 
-  expect(await openMcpSession({ 'X-API-Key': key })).toBe(401)
+  // The session that was open is refused on its next message, and no new one can be opened.
+  const afterRevoke = await page.request.post('/mcp', {
+    headers: { ...MCP_HEADERS, ...session },
+    data: { jsonrpc: '2.0', id: 3, method: 'tools/list' },
+  })
+  expect(afterRevoke.status()).toBe(401)
+  expect((await openMcpSession(page, { 'X-API-Key': key })).status()).toBe(401)
+})
+
+test('the edge routes the MCP endpoint and nothing else of pricing-service', async ({ page }) => {
+  // The internal and retired paths of pricing-service are not behind the edge at all. What
+  // answers there is the web app's own page, never pricing-service.
+  for (const path of ['/internal/agent-keys?owner=someone@example.com', '/mcp/message', '/sse']) {
+    const response = await page.request.get(path)
+    expect(response.headers()['content-type'], path).toContain('text/html')
+    expect(await response.text(), path).toContain('<div id="root">')
+  }
 })
