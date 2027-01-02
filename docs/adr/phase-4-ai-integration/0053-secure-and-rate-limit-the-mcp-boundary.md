@@ -1,7 +1,7 @@
 # ADR 0053: Secure and Rate-Limit the Agent-Facing MCP Boundary
 
 ## Status
-Accepted
+Accepted. The key list in configuration described here was replaced by per-account keys in [ADR-0059](./0059-user-api-keys-for-the-agent-boundary.md). The paths it guards changed from `/sse` and `/mcp/**` to the single endpoint `/mcp` in [ADR-0060](./0060-streamable-http-through-the-edge.md). The gateway, its scope and the rate limiting stand.
 
 ## Date
 2026-07-09

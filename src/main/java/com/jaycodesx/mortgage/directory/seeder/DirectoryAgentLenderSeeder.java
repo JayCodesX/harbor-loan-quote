@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Configuration
-@ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true")
 public class DirectoryAgentLenderSeeder {
 
     private static final Logger log = LoggerFactory.getLogger(DirectoryAgentLenderSeeder.class);

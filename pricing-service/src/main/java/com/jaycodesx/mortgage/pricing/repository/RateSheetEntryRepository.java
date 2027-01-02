@@ -25,4 +25,7 @@ public interface RateSheetEntryRepository extends Repository<RateSheetEntry, Lon
      * (lowest rate first within each product/term ladder).
      */
     List<RateSheetEntry> findByRateSheetIdOrderByProductTermIdAscRateAsc(Long rateSheetId);
+
+    /** The rate/price ladder one sheet offers for one product and term, lowest rate first. */
+    List<RateSheetEntry> findByRateSheetIdAndProductTermIdOrderByRateAsc(Long rateSheetId, String productTermId);
 }

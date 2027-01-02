@@ -28,8 +28,10 @@ Tunnel** (`cloudflared`) rather than opening inbound ports.
   Cloudflare; Cloudflare terminates TLS and forwards over the tunnel. No inbound
   ports are opened, so the OCI security list stays at its default (SSH only).
 - **Routing:** `oraroute.com` → an nginx `edge-tunnel` (HTTP :80, internal) that does
-  the existing path routing to web/api/admin; `pricing.oraroute.com` → `pricing-service`
-  directly for the MCP endpoint. Config lives in `cloudflared/config.yml` (in-repo,
+  the existing path routing to web/api/admin; `pricing.oraroute.com` → the same
+  `edge-tunnel` for the single path `/mcp`, so the MCP endpoint is the only part of
+  `pricing-service` that is public (changed by ADR-0060: it used to route `/sse` and
+  `/mcp/**` to `pricing-service` directly). Config lives in `cloudflared/config.yml` (in-repo,
   minus the tunnel id/credentials).
 - **Composition:** a `docker-compose.prod.yml` override on the existing compose adds
   `edge-tunnel` + `cloudflared`, sets `restart: unless-stopped`, and enables the MCP
@@ -82,6 +84,6 @@ Tunnel** (`cloudflared`) rather than opening inbound ports.
   behind Cloudflare Access.
 - **Secrets live in `.env.prod` on the box** (gitignored). A secret manager is the
   natural next step if this becomes more than a personal deployment.
-- The MCP demo now has a public target: `MCP_BASE_URL=https://pricing.oraroute.com`
+- The MCP demo now has a public target: `MCP_URL=https://pricing.oraroute.com/mcp`
   proves an agent calling the engine across the internet, through the same API-key +
   rate-limit boundary (ADR-0053).

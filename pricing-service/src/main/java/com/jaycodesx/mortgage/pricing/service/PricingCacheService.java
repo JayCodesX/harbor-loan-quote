@@ -12,7 +12,9 @@ import org.springframework.stereotype.Service;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.Set;
@@ -27,10 +29,12 @@ public class PricingCacheService {
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+    private final Clock clock;
 
-    public PricingCacheService(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
+    public PricingCacheService(StringRedisTemplate redisTemplate, ObjectMapper objectMapper, Clock clock) {
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
+        this.clock = clock;
     }
 
     public Optional<QuotePricingService.QuoteDecision> getPublicDecision(PricingScenario scenario) {
@@ -79,7 +83,11 @@ public class PricingCacheService {
         }
     }
 
-    private void writeDecision(String key, QuotePricingService.QuoteDecision decision, Duration ttl) {
+    private void writeDecision(String key, QuotePricingService.QuoteDecision decision, Duration maxTtl) {
+        Duration ttl = ttlFor(decision, maxTtl);
+        if (ttl.isZero() || ttl.isNegative()) {
+            return;
+        }
         try {
             redisTemplate.opsForValue().set(key, objectMapper.writeValueAsString(decision), ttl);
         } catch (JsonProcessingException ex) {
@@ -87,8 +95,22 @@ public class PricingCacheService {
         }
     }
 
+    /**
+     * How long a decision may stay cached. A decision knows the next moment a scheduled change
+     * would alter it: a terms or markup version dated in the future, or a rate sheet starting
+     * or expiring. The entry is never kept past that moment, so a scheduled change takes effect
+     * on time without anything having to evict it.
+     */
+    Duration ttlFor(QuotePricingService.QuoteDecision decision, Duration maxTtl) {
+        if (decision.validUntil() == null) {
+            return maxTtl;
+        }
+        Duration untilChange = Duration.between(LocalDateTime.now(clock), decision.validUntil());
+        return untilChange.compareTo(maxTtl) < 0 ? untilChange : maxTtl;
+    }
+
     private String publicKey(PricingScenario quote) {
-        return "pricing:public:" + hash(String.join("|",
+        return "pricing:v2:public:" + hash(String.join("|",
                 normalize(quote.loanProgram()),
                 normalize(quote.propertyUse()),
                 normalize(quote.zipCode()),
@@ -99,7 +121,7 @@ public class PricingCacheService {
     }
 
     private String refinedKey(PricingScenario quote, QuoteRefinementRequestDto request) {
-        return "pricing:refined:" + hash(String.join("|",
+        return "pricing:v2:refined:" + hash(String.join("|",
                 normalize(quote.loanProgram()),
                 normalize(quote.propertyUse()),
                 normalize(quote.zipCode()),

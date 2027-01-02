@@ -19,7 +19,7 @@
     <properties>
         <java.version>21</java.version>
         <aws.sdk.version>2.25.67</aws.sdk.version>
-        <spring-ai.version>1.0.4</spring-ai.version>
+        <spring-ai.version>1.1.8</spring-ai.version>
     </properties>
 
     <dependencyManagement>
@@ -154,7 +154,7 @@
             <artifactId>spring-kafka</artifactId>
         </dependency>
 
-        <!-- Spring AI: MCP server (WebMVC/SSE transport). Exposes @Tool methods
+        <!-- Spring AI: MCP server (WebMVC, Streamable HTTP transport). Exposes @Tool methods
              so AI agents can discover and call them over the Model Context Protocol. -->
         <dependency>
             <groupId>org.springframework.ai</groupId>

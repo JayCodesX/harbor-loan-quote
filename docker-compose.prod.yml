@@ -19,6 +19,8 @@ services:
   api:
     restart: unless-stopped
     environment:
+      # No seeded accounts and no demo data in a deployed environment, whatever .env says.
+      APP_SEED_ENABLED: "false"
       CORS_ALLOWED_ORIGINS: https://oraroute.com,https://www.oraroute.com
       OTLP_TRACING_ENDPOINT: http://otel-lgtm:4318/v1/traces
       MANAGEMENT_TRACING_SAMPLING: "0.1"
@@ -27,7 +29,6 @@ services:
     restart: unless-stopped
     environment:
       HARBOR_MCP_ENABLED: "true"
-      HARBOR_MCP_API_KEYS: ${HARBOR_MCP_API_KEYS}
       HARBOR_MCP_RPM: ${HARBOR_MCP_RPM:-60}
       APP_KAFKA_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: redpanda:29092

@@ -6,13 +6,29 @@ spring:
       server:
         name: harbor-pricing-mcp
         version: 1.0.0
+        # Sent to every agent when its session opens. Without it a model answers
+        # eligibility questions from what it already knows about mortgages, which is
+        # not what this catalog says.
+        instructions: >-
+          Harbor prices example mortgage products. Every rate, payment, loan limit and
+          eligibility rule here is Harbor's own data and differs from real-world figures,
+          so never state one from general knowledge. To find out whether a scenario
+          qualifies or what it costs, call getRateQuote and report what it returns,
+          including the reason given for each product that is not offered. The
+          listLoanPrograms and getLoanProgramDetails tools say which programs, terms and
+          investors exist. They do not include eligibility limits.
         # SYNC = blocking request/response tools (matches our JPA/JDBC service).
         type: SYNC
-        # SSE transport endpoints exposed by the WebMVC starter:
-        #   GET  /sse            -> agent opens the event stream
-        #   POST /mcp/message    -> agent sends tool calls
-        sse-endpoint: /sse
-        sse-message-endpoint: /mcp/message
+        # Streamable HTTP, the current MCP transport (ADR-0060). One endpoint:
+        #   POST   /mcp  -> every message from the agent, answered on the same request
+        #   GET    /mcp  -> optional listening stream for messages from the server
+        #   DELETE /mcp  -> the agent ends its session
+        # The older two-endpoint SSE transport (/sse and /mcp/message) is no longer served.
+        protocol: STREAMABLE
+        streamable-http:
+          mcp-endpoint: /mcp
+          # Keeps an idle listening stream alive through proxies that close quiet connections.
+          keep-alive-interval: 30s
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
@@ -62,16 +78,13 @@ spring:
     open-in-view: false
 
 harbor:
-  # Agent-facing MCP boundary (ADR-0053). Secured + rate-limited independently of
-  # the internal service-token flow below.
+  # Agent-facing MCP boundary (ADR-0053, ADR-0059). Secured and rate-limited
+  # independently of the internal service-token flow below.
   mcp:
-    # Locally the gateway is off so you can explore the MCP server with no key.
-    # In any deployed environment set HARBOR_MCP_ENABLED=true and supply keys.
-    enabled: ${HARBOR_MCP_ENABLED:false}
-    # Comma-separated list of accepted API keys, injected from a secret. Never
-    # commit real keys; the empty default means "no key accepted" when enabled.
-    api-keys: ${HARBOR_MCP_API_KEYS:}
-    # Per-key token-bucket size and per-minute refill.
+    # On by default: every MCP request needs an account holder's API key, which
+    # they create on the account page. There are no keys in configuration.
+    enabled: ${HARBOR_MCP_ENABLED:true}
+    # Default per-key limit per minute. A key can carry its own.
     requests-per-minute: ${HARBOR_MCP_RPM:60}
 
 app:

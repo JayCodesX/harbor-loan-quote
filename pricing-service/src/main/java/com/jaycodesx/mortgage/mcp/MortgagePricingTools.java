@@ -1,7 +1,10 @@
 package com.jaycodesx.mortgage.mcp;
 
 import com.jaycodesx.mortgage.pricing.model.PricingProduct;
+import com.jaycodesx.mortgage.pricing.model.Investor;
+import com.jaycodesx.mortgage.pricing.repository.InvestorRepository;
 import com.jaycodesx.mortgage.pricing.repository.PricingProductRepository;
+import com.jaycodesx.mortgage.pricing.service.QuoteOption;
 import com.jaycodesx.mortgage.pricing.service.QuotePricingService;
 import com.jaycodesx.mortgage.pricing.service.QuotePricingService.QuoteDecision;
 import com.jaycodesx.mortgage.quote.service.PricingScenario;
@@ -14,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * MCP tools exposing Harbor's mortgage pricing engine to AI agents.
@@ -39,11 +43,14 @@ public class MortgagePricingTools {
 
     private final QuotePricingService pricingService;
     private final PricingProductRepository productRepository;
+    private final InvestorRepository investorRepository;
 
     public MortgagePricingTools(QuotePricingService pricingService,
-                                PricingProductRepository productRepository) {
+                                PricingProductRepository productRepository,
+                                InvestorRepository investorRepository) {
         this.pricingService = pricingService;
         this.productRepository = productRepository;
+        this.investorRepository = investorRepository;
     }
 
     /**
@@ -56,10 +63,15 @@ public class MortgagePricingTools {
     @Tool(description = """
             Get an estimated mortgage rate quote (a public market estimate, no personal
             credit data required) for a given property purchase and loan scenario.
-            Returns the estimated interest rate, APR, monthly payment, cash to close,
-            and a qualification tier label. Use this when a user asks what rate or
-            payment they might get for a home purchase. All six arguments are required.
-            Invalid arguments return an error that lists each problem.""")
+            Returns one priced option per loan product the scenario qualifies for. Each
+            option names the investor that buys the loan and gives that investor's rate,
+            APR, monthly payment, cash to close, markup, and plain pros and cons. One
+            option is marked suggested, with the reason. The top-level rate, APR, payment
+            and cash to close repeat the suggested option. If no product fits, options is
+            empty and notOffered lists each product with the reason. Use this when a user
+            asks what rate or payment they might get for a home purchase. All six
+            arguments are required. Invalid arguments return an error that lists each
+            problem.""")
     public RateQuoteResult getRateQuote(
             @ToolParam(description = "Home purchase price in US dollars, e.g. 500000")
             BigDecimal homePrice,
@@ -77,7 +89,8 @@ public class MortgagePricingTools {
             @ToolParam(description = "Property use: one of PRIMARY_RESIDENCE, SECOND_HOME, INVESTMENT")
             String propertyUse,
 
-            @ToolParam(description = "Loan term in years, typically 15 or 30 (1 to 40)")
+            @ToolParam(description = "Loan term in years. It must be a term the program is offered at, "
+                    + "typically 15 or 30. Call listLoanPrograms for the terms on offer")
             Integer termYears
     ) {
         String program = normalize(loanProgram);
@@ -94,12 +107,22 @@ public class MortgagePricingTools {
         QuoteDecision decision = pricingService.pricePublicQuote(scenario);
 
         // Shape the internal decision into a clean, agent-facing result.
+        QuoteOption suggested = decision.options().stream().filter(QuoteOption::suggested).findFirst().orElse(null);
         return new RateQuoteResult(
                 decision.estimatedRate(),
                 decision.estimatedApr(),
                 decision.estimatedMonthlyPayment(),
                 decision.estimatedCashToClose(),
-                decision.qualificationTier());
+                decision.qualificationTier(),
+                decision.options().stream().map(MortgagePricingTools::toOption).toList(),
+                suggested == null ? null : suggested.investorCode(),
+                decision.suggestionReason(),
+                decision.ineligibleProducts().stream()
+                        .map(product -> new NotOffered(product.investorCode(), product.investorName(),
+                                product.productName(), product.reasons()))
+                        .toList(),
+                // As text. Left as a date-time object it reached the agent as an array of numbers.
+                decision.pricedAt() == null ? null : decision.pricedAt().toString());
     }
 
     /**
@@ -114,13 +137,20 @@ public class MortgagePricingTools {
      * input schema.
      */
     @Tool(description = """
-            List the mortgage loan programs Harbor currently offers, with each
-            program's code, display name, and current base interest rate. Call this
-            first when you need to know which loan programs are available before
-            quoting, or when a user asks what loan options exist.""")
+            List the mortgage loan products Harbor currently offers. Each product is one
+            investor buying one loan program at one term, so a program such as
+            CONVENTIONAL appears once per investor and term. Each entry gives the program
+            code, the term in years, the investor, the display name, and the product's
+            fallback base rate. Call this first when you need to know which programs and
+            terms are available before quoting, or when a user asks what loan options
+            exist. These entries do not include eligibility limits such as loan size,
+            down payment or credit score. To find out whether a scenario qualifies,
+            call getRateQuote, which gives the reason for each product that does not
+            fit.""")
     public List<LoanProgramSummary> listLoanPrograms() {
-        return productRepository.findByActiveTrueOrderByProgramCode().stream()
-                .map(MortgagePricingTools::toSummary)
+        Map<String, String> investorNames = investorNames();
+        return productRepository.findByActiveTrueOrderByProgramCodeAscTermYearsAscInvestorCodeAsc().stream()
+                .map(product -> toSummary(product, investorNames))
                 .toList();
     }
 
@@ -135,17 +165,22 @@ public class MortgagePricingTools {
      * to the agent as an opaque tool error.
      */
     @Tool(description = """
-            Get the details of a single mortgage loan program by its program code
-            (for example CONVENTIONAL, FHA, or VA). Returns the program's code,
-            display name, and current base rate, or null if no active program has
-            that code. Use listLoanPrograms first if you do not know the exact code.""")
-    public LoanProgramSummary getLoanProgramDetails(
+            Get the products offered under one mortgage loan program code (for example
+            CONVENTIONAL, FHA, or VA): one entry per investor and term, each with the
+            program code, term, investor, display name, and fallback base rate. Returns
+            an empty list if no active product has that code. Use listLoanPrograms first
+            if you do not know the exact code. These entries do not include eligibility
+            limits such as loan size, down payment or credit score. To find out whether
+            a scenario qualifies, call getRateQuote, which gives the reason for each
+            product that does not fit.""")
+    public List<LoanProgramSummary> getLoanProgramDetails(
             @ToolParam(description = "The loan program code, e.g. CONVENTIONAL, FHA, or VA")
             String programCode
     ) {
-        return productRepository.findByProgramCodeAndActiveTrue(normalize(programCode))
-                .map(MortgagePricingTools::toSummary)
-                .orElse(null);
+        Map<String, String> investorNames = investorNames();
+        return productRepository.findByProgramCodeAndActiveTrueOrderByTermYearsAscInvestorCodeAsc(normalize(programCode)).stream()
+                .map(product -> toSummary(product, investorNames))
+                .toList();
     }
 
     private static final Pattern ZIP_CODE = Pattern.compile("\\d{5}");
@@ -160,9 +195,10 @@ public class MortgagePricingTools {
 
     /**
      * The same rules harbor-api applies to a public quote request, plus one the
-     * engine cannot afford to skip here: the program must be an active one. The
-     * engine falls back to a default rate for an unknown program, which would hand
-     * an agent a confident number for a product that does not exist.
+     * engine leaves to its callers: the program must be an active one and must be
+     * offered at the requested term. The engine answers an unknown program or term
+     * with an empty list of options, which tells an agent nothing about what to ask
+     * for instead, so the mistake is named here with the choices that do exist.
      */
     private void validate(BigDecimal homePrice, BigDecimal downPayment, String zip,
                           String program, String use, Integer termYears) {
@@ -178,18 +214,28 @@ public class MortgagePricingTools {
         if (!ZIP_CODE.matcher(zip).matches()) {
             problems.add("zipCode must be 5 digits");
         }
+        boolean termInRange = termYears != null && termYears >= 1 && termYears <= MAX_TERM_YEARS;
         if (program.isEmpty()) {
             problems.add("loanProgram is required");
-        } else if (productRepository.findByProgramCodeAndActiveTrue(program).isEmpty()) {
-            List<String> active = productRepository.findByActiveTrueOrderByProgramCode().stream()
-                    .map(PricingProduct::getProgramCode)
-                    .toList();
-            problems.add("loanProgram '" + program + "' is not an active program; active programs: " + active);
+        } else {
+            List<PricingProduct> offered = productRepository
+                    .findByProgramCodeAndActiveTrueOrderByTermYearsAscInvestorCodeAsc(program);
+            if (offered.isEmpty()) {
+                List<String> active = productRepository.findByActiveTrueOrderByProgramCodeAscTermYearsAscInvestorCodeAsc().stream()
+                        .map(PricingProduct::getProgramCode)
+                        .distinct()
+                        .toList();
+                problems.add("loanProgram '" + program + "' is not an active program; active programs: " + active);
+            } else if (termInRange && offered.stream().noneMatch(product -> termYears.equals(product.getTermYears()))) {
+                List<Integer> terms = offered.stream().map(PricingProduct::getTermYears).distinct().toList();
+                problems.add("loanProgram '" + program + "' is not offered at " + termYears
+                        + " years; terms on offer: " + terms);
+            }
         }
         if (!PROPERTY_USES.contains(use)) {
             problems.add("propertyUse must be one of " + PROPERTY_USES);
         }
-        if (termYears == null || termYears < 1 || termYears > MAX_TERM_YEARS) {
+        if (!termInRange) {
             problems.add("termYears must be between 1 and " + MAX_TERM_YEARS);
         }
         if (!problems.isEmpty()) {
@@ -201,11 +247,40 @@ public class MortgagePricingTools {
         return value == null ? "" : value.trim().toUpperCase();
     }
 
-    private static LoanProgramSummary toSummary(PricingProduct product) {
+    private Map<String, String> investorNames() {
+        return investorRepository.findAll().stream()
+                .collect(Collectors.toMap(Investor::getCode, Investor::getName));
+    }
+
+    private static LoanProgramSummary toSummary(PricingProduct product, Map<String, String> investorNames) {
         return new LoanProgramSummary(
                 product.getProgramCode(),
                 product.getProductName(),
-                product.getBaseRate());
+                product.getBaseRate(),
+                product.getTermYears(),
+                product.getInvestorCode(),
+                investorNames.getOrDefault(product.getInvestorCode(), product.getInvestorCode()));
+    }
+
+    private static RateQuoteOption toOption(QuoteOption option) {
+        return new RateQuoteOption(
+                option.investorCode(),
+                option.investorName(),
+                option.investorType(),
+                option.productName(),
+                option.rate(),
+                option.apr(),
+                option.monthlyPayment(),
+                option.cashToClose(),
+                option.markupPoints(),
+                option.markupCost(),
+                option.rateSource(),
+                option.rateSheetId(),
+                option.termsVersionId(),
+                option.markupVersionId(),
+                option.pros(),
+                option.cons(),
+                option.suggested());
     }
 
     /**
@@ -216,7 +291,46 @@ public class MortgagePricingTools {
     public record LoanProgramSummary(
             String programCode,
             String productName,
-            BigDecimal baseRate
+            BigDecimal baseRate,
+            Integer termYears,
+            String investorCode,
+            String investorName
+    ) {
+    }
+
+    /**
+     * One priced product in a quote. {@code rateSource} is RATE_SHEET when the rate came from
+     * the investor's own active sheet and BASE_RATE when it fell back to the product's base
+     * rate. {@code rateSheetId}, {@code termsVersionId} and {@code markupVersionId} name the
+     * rows that produced the option.
+     */
+    public record RateQuoteOption(
+            String investorCode,
+            String investorName,
+            String investorType,
+            String productName,
+            BigDecimal rate,
+            BigDecimal apr,
+            BigDecimal monthlyPayment,
+            BigDecimal cashToClose,
+            BigDecimal markupPoints,
+            BigDecimal markupCost,
+            String rateSource,
+            Long rateSheetId,
+            Long termsVersionId,
+            Long markupVersionId,
+            List<String> pros,
+            List<String> cons,
+            boolean suggested
+    ) {
+    }
+
+    /** A product for the requested program and term that this scenario does not qualify for. */
+    public record NotOffered(
+            String investorCode,
+            String investorName,
+            String productName,
+            List<String> reasons
     ) {
     }
 
@@ -231,7 +345,12 @@ public class MortgagePricingTools {
             BigDecimal estimatedApr,
             BigDecimal estimatedMonthlyPayment,
             BigDecimal estimatedCashToClose,
-            String qualificationTier
+            String qualificationTier,
+            List<RateQuoteOption> options,
+            String suggestedInvestor,
+            String suggestionReason,
+            List<NotOffered> notOffered,
+            String pricedAt
     ) {
     }
 }

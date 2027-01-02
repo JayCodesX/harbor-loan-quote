@@ -2,37 +2,29 @@ package com.jaycodesx.mortgage.mcp;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-import java.util.List;
-
 /**
- * Configuration for the agent-facing MCP boundary (ADR-0053).
+ * Configuration for the agent-facing MCP boundary (ADR-0053, ADR-0059).
  *
- * The MCP server is a networked surface that autonomous agents call, so it is
- * secured and rate-limited independently of Harbor's service-to-service token
- * flow (which is for internal callers). These properties drive
- * {@link McpGatewayFilter}.
+ * <p>There are no keys here. Each account holder creates their own, and they are stored hashed
+ * in the database. These properties only switch the gateway and set the default rate limit.
  *
- * Bound from {@code harbor.mcp.*} in application.yml via constructor binding.
+ * <p>Bound from {@code harbor.mcp.*} in application.yml via constructor binding.
  *
- * @param enabled           when false the gateway filter is bypassed entirely
- *                          (useful for local, unauthenticated exploration)
- * @param apiKeys           the set of accepted API keys; an agent presents one in
- *                          the {@code X-API-Key} header. Injected from env/secret
- *                          in real environments, never committed.
- * @param requestsPerMinute per-key token-bucket capacity and refill rate
+ * @param enabled           whether {@link McpGatewayFilter} guards the MCP paths. On unless it
+ *                          is explicitly set to false.
+ * @param requestsPerMinute the per-key limit for a key that does not carry its own
  */
 @ConfigurationProperties(prefix = "harbor.mcp")
 public record McpSecurityProperties(
-        boolean enabled,
-        List<String> apiKeys,
+        Boolean enabled,
         int requestsPerMinute
 ) {
     public McpSecurityProperties {
+        if (enabled == null) {
+            enabled = Boolean.TRUE;
+        }
         if (requestsPerMinute <= 0) {
             requestsPerMinute = 60;
-        }
-        if (apiKeys == null) {
-            apiKeys = List.of();
         }
     }
 }

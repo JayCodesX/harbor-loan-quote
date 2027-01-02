@@ -9,6 +9,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 
 /**
  * An investor-published rate sheet.
@@ -74,7 +75,7 @@ public class RateSheetPublication {
 
     @PrePersist
     void onInsert() {
-        this.importedAt = LocalDateTime.now();
+        this.importedAt = LocalDateTime.now(ZoneOffset.UTC);
     }
 
     public Long getId() { return id; }

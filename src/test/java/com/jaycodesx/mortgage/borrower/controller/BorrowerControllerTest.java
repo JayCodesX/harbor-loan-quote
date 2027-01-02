@@ -36,7 +36,7 @@ class BorrowerControllerTest {
                 .thenReturn(borrower);
 
         ResponseEntity<?> response = borrowerController.createBorrower(
-                "Bearer user-token",
+                "Bearer admin-token",
                 new BorrowerCreateRequestDto("Jay", "Lane", "jay@jaycodesx.dev", 740)
         );
 
@@ -48,7 +48,7 @@ class BorrowerControllerTest {
     void listBorrowersReturnsProtectedResults() {
         when(borrowerService.findAll()).thenReturn(List.of(new Borrower(1L, "Jay", "Lane", "jay@jaycodesx.dev", 740)));
 
-        ResponseEntity<?> response = borrowerController.listBorrowers("Bearer user-token");
+        ResponseEntity<?> response = borrowerController.listBorrowers("Bearer admin-token");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     }
@@ -57,7 +57,7 @@ class BorrowerControllerTest {
     void getBorrowerByIdReturnsNotFound() {
         when(borrowerService.findById(99L)).thenReturn(Optional.empty());
 
-        ResponseEntity<?> response = borrowerController.getBorrowerById(99L);
+        ResponseEntity<?> response = borrowerController.getBorrowerById("Bearer admin-token", 99L);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }

@@ -91,6 +91,23 @@ export function isQuoteInFlight(quote) {
   return quote && ['PENDING', 'QUEUED', 'PROCESSING'].includes(quote.processingStatus)
 }
 
+// Some endpoints answer an error with a JSON body like { "message": "..." }. Show that
+// message on its own. Any other body is returned unchanged.
+export function readApiErrorMessage(errorBody) {
+  if (!errorBody) {
+    return ''
+  }
+  try {
+    const parsed = JSON.parse(errorBody)
+    if (parsed && typeof parsed.message === 'string' && parsed.message.trim()) {
+      return parsed.message
+    }
+  } catch {
+    // Not JSON. Fall through to the raw body.
+  }
+  return errorBody
+}
+
 export function formatCurrency(value) {
   if (value === undefined || value === null || Number.isNaN(Number(value))) {
     return '--'

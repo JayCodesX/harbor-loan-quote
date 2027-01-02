@@ -18,7 +18,7 @@ Brings up: `rabbitmq`, `mysql`, `redis`, `api`, `pricing-service`, `notification
 
 | Capability | Flags |
 |---|---|
-| MCP server (agent tools) | `HARBOR_MCP_ENABLED=true`, `HARBOR_MCP_API_KEYS=<key>`, `HARBOR_MCP_RPM=60` on pricing-service |
+| MCP server (agent tools) | On by default (`HARBOR_MCP_ENABLED`, `HARBOR_MCP_RPM=60` on pricing-service). Keys are not configured: a signed-in user creates and revokes their own under "API keys" in the borrower app |
 | Kafka event stream | `APP_KAFKA_ENABLED=true`, `KAFKA_BOOTSTRAP_SERVERS=localhost:9092` on pricing + notification; run `docker compose up -d redpanda` |
 | Tracing → Grafana | `docker compose up -d otel-lgtm`; services default `OTLP_TRACING_ENDPOINT=http://localhost:4318/v1/traces` |
 
@@ -52,7 +52,7 @@ The [`.env.integration`](../.env.integration) file switches the transport to SQS
 - Health: `https://localhost:8443/actuator/health`
 - RabbitMQ management UI: `http://localhost:15672` (guest/guest)
 - Grafana (traces/metrics, when `otel-lgtm` is up): `http://localhost:3000`
-- MCP endpoint (when enabled, on pricing-service): `http://localhost:8084/sse` (requires `X-API-Key`)
+- MCP endpoint (Streamable HTTP, through the edge): `http://localhost:8088/mcp` or `https://localhost:8443/mcp` (requires an account holder's API key as `X-API-Key`). See [Connect an AI client](./connect-an-ai-client.md)
 
 If local TLS certs are missing:
 

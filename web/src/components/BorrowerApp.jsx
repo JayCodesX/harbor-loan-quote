@@ -7,6 +7,7 @@ import QuoteMatches from './QuoteMatches'
 import CalculatorsView from './CalculatorsView'
 import BorrowerShell from './BorrowerShell'
 import MyQuotes from './MyQuotes'
+import ApiKeys from './ApiKeys'
 
 const screenMap = {
   home: 'home',
@@ -16,6 +17,7 @@ const screenMap = {
   matches: 'quote-matches',
   tools: 'tools',
   quotes: 'my-quotes',
+  keys: 'api-keys',
 }
 
 export default function BorrowerApp({
@@ -66,6 +68,11 @@ export default function BorrowerApp({
   subscriptionReceipt,
   rateAlertBanner,
   onDismissRateAlert,
+  selectedProductId,
+  onSelectOption,
+  onLoadApiKeys,
+  onCreateApiKey,
+  onRevokeApiKey,
 }) {
   const resolvedView = useMemo(() => {
     if (typeof window === 'undefined') {
@@ -102,12 +109,42 @@ export default function BorrowerApp({
       />
     )
   }
+  if (resolvedView === 'api-keys') {
+    // API keys belong to a signed-in user. Anyone else gets the sign-in screen.
+    if (!authState?.accessToken) {
+      return (
+        <BorrowerAuth
+          {...commonProps}
+          loginForm={loginForm}
+          setLoginForm={setLoginForm}
+          registerForm={registerForm}
+          setRegisterForm={setRegisterForm}
+          handleLoginSubmit={handleLoginSubmit}
+          handleRegisterSubmit={handleRegisterSubmit}
+          loadingTarget={loadingTarget}
+          handleInput={handleInput}
+          errorMessage={errorMessage}
+        />
+      )
+    }
+    return (
+      <ApiKeys
+        {...commonProps}
+        onLoadKeys={onLoadApiKeys}
+        onCreateKey={onCreateApiKey}
+        onRevokeKey={onRevokeApiKey}
+        errorMessage={errorMessage}
+      />
+    )
+  }
   if (resolvedView === 'quote-results') {
     return (
       <QuoteResults
         {...commonProps}
         quoteResult={quoteResult}
         loadingTarget={loadingTarget}
+        selectedProductId={selectedProductId}
+        onSelectOption={onSelectOption}
       />
     )
   }

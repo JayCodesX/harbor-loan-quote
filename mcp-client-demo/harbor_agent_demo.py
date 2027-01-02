@@ -7,7 +7,7 @@ engine as MCP tools (ADR-0051); this script is a client that lets a real model
 *discover and call* those tools to answer a natural-language question.
 
 Flow:
-  1. Open an MCP session to pricing-service over SSE and run the handshake.
+  1. Open an MCP session with Harbor over Streamable HTTP and run the handshake.
   2. tools/list -> get the typed tool schemas the server advertises.
   3. Hand those schemas to the model as OpenAI function-calling tools.
   4. The model decides which tool(s) to call; we execute each via MCP tools/call
@@ -23,11 +23,11 @@ Provider-agnostic: the LLM is reached over the **OpenAI Chat Completions standar
 OpenAI-compatible provider works by changing three env vars — local Ollama, Ollama
 Cloud, OpenAI, Groq, Together, vLLM, OpenRouter, etc. The vendor is just the base URL.
 
-Dependencies: Python 3 standard library only (urllib, json, threading). No pip.
+Dependencies: Python 3 standard library only (urllib, json). No pip.
 
 Config — all via environment variables (loaded from a local .env if present, but a
 real env var always wins, so deployment just sets env vars):
-  MCP_BASE_URL   pricing-service base             (default http://localhost:8084)
+  MCP_URL        Harbor's MCP endpoint             (default http://localhost:8088/mcp)
   MCP_API_KEY    X-API-Key for the MCP gateway     (REQUIRED — no default; credential)
   LLM_BASE_URL   OpenAI-compatible base URL        (default http://localhost:11434/v1)
   LLM_API_KEY    bearer key for the LLM provider   (default "ollama"; real key elsewhere)
@@ -48,9 +48,9 @@ Usage:
 import json
 import os
 import sys
-import threading
-import time
 import urllib.request
+
+from harbor_mcp_http import DEFAULT_URL, McpHttpError, McpHttpSession
 
 
 def _load_dotenv():
@@ -75,8 +75,8 @@ def _load_dotenv():
 
 _load_dotenv()
 
-# MCP server (the pricing engine's agent boundary).
-MCP_BASE = os.environ.get("MCP_BASE_URL", "http://localhost:8084")
+# MCP server (the pricing engine's agent boundary), reached through the edge.
+MCP_URL = os.environ.get("MCP_URL", DEFAULT_URL)
 MCP_KEY = os.environ.get("MCP_API_KEY")  # required; no default — it is a credential
 
 # LLM provider, addressed via the OpenAI Chat Completions standard. Swap providers
@@ -92,88 +92,56 @@ DEFAULT_PROMPT = (
 )
 
 
-class McpSseClient:
-    """
-    A minimal MCP client over the SSE transport.
+# Sent as the system message. A model left to itself will answer some questions from what it
+# already knows about mortgages (real-world loan limits, typical rates), and those are not
+# Harbor's figures. The server's own instructions, when it sends any, are added after this.
+SYSTEM_PROMPT = (
+    "You answer mortgage questions using the pricing tools you have been given. Every rate, "
+    "payment, loan limit and eligibility rule in your answer must come from a tool result in "
+    "this conversation. Do not use figures or rules from general knowledge. To find out "
+    "whether a scenario qualifies or what it costs, call getRateQuote and report what it "
+    "returns, including the reason when a product is not offered. If a tool returns an "
+    "error, correct the request or tell the user what the tool said."
+)
 
-    The SSE transport is asymmetric: the client POSTs JSON-RPC requests to the
-    message endpoint, but the server's responses arrive asynchronously on the
-    long-lived GET /sse event stream. So we read that stream on a background
-    thread and correlate responses to requests by their JSON-RPC id.
+
+class McpClient:
+    """
+    A minimal MCP client over Streamable HTTP, the current MCP transport.
+
+    Every request is one HTTP POST to /mcp and is answered on that same request, so
+    there is no background stream to read and nothing to correlate. The transport
+    itself lives in harbor_mcp_http.py.
     """
 
-    def __init__(self, base, api_key):
-        self.base = base
-        self.api_key = api_key
-        self.message_url = None
-        self._responses = {}
-        self._cv = threading.Condition()
-        self._ready = threading.Event()
+    def __init__(self, url, api_key):
+        self.session = McpHttpSession(url, api_key, ca_file=os.environ.get("MCP_CA_FILE"))
         self._next_id = 1
 
-    def connect(self, timeout=10):
-        threading.Thread(target=self._read_stream, daemon=True).start()
-        if not self._ready.wait(timeout):
-            raise RuntimeError("MCP: never received the SSE 'endpoint' event "
-                               "(is pricing-service up with HARBOR_MCP_ENABLED=true?)")
-
-    def _read_stream(self):
-        req = urllib.request.Request(
-            self.base + "/sse",
-            headers={"X-API-Key": self.api_key, "Accept": "text/event-stream"},
-        )
-        resp = urllib.request.urlopen(req)
-        event = None
-        for raw in resp:
-            line = raw.decode("utf-8").rstrip("\n")
-            if line.startswith("event:"):
-                event = line[len("event:"):].strip()
-            elif line.startswith("data:"):
-                data = line[len("data:"):].strip()
-                if event == "endpoint":
-                    # The server tells us where to POST for this session.
-                    self.message_url = self.base + data
-                    self._ready.set()
-                elif event == "message":
-                    try:
-                        msg = json.loads(data)
-                    except json.JSONDecodeError:
-                        continue
-                    if "id" in msg:
-                        with self._cv:
-                            self._responses[msg["id"]] = msg
-                            self._cv.notify_all()
-
-    def _post(self, payload):
-        req = urllib.request.Request(
-            self.message_url,
-            data=json.dumps(payload).encode(),
-            headers={"X-API-Key": self.api_key, "Content-Type": "application/json"},
-        )
-        urllib.request.urlopen(req).read()
-
-    def request(self, method, params=None, timeout=30):
+    def request(self, method, params=None):
         rid = self._next_id
         self._next_id += 1
-        self._post({"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}})
-        deadline = time.time() + timeout
-        with self._cv:
-            while rid not in self._responses:
-                remaining = deadline - time.time()
-                if remaining <= 0 or not self._cv.wait(timeout=remaining):
-                    raise TimeoutError(f"MCP: no response for '{method}'")
-            return self._responses.pop(rid)
+        message = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}}
+        for answer in self.session.send(message):
+            if answer.get("id") == rid:
+                if "error" in answer:
+                    raise RuntimeError(f"MCP: '{method}' failed: {answer['error'].get('message')}")
+                return answer
+        raise RuntimeError(f"MCP: no response for '{method}'")
 
     def notify(self, method, params=None):
-        self._post({"jsonrpc": "2.0", "method": method, "params": params or {}})
+        for _ in self.session.send({"jsonrpc": "2.0", "method": method, "params": params or {}}):
+            pass
 
     def initialize(self):
-        self.request("initialize", {
-            "protocolVersion": "2024-11-05",
+        """Open the session. Returns the server's instructions for agents, or '' if it sent none."""
+        result = self.request("initialize", {
+            "protocolVersion": "2025-06-18",
             "capabilities": {},
             "clientInfo": {"name": "harbor-agent-demo", "version": "1.0"},
-        })
+        }).get("result") or {}
         self.notify("notifications/initialized")
+        return result.get("instructions") or ""
 
     def list_tools(self):
         return self.request("tools/list")["result"]["tools"]
@@ -184,6 +152,9 @@ class McpSseClient:
         if result.get("content"):
             return result["content"][0].get("text", json.dumps(result))
         return json.dumps(result)
+
+    def close(self):
+        self.session.close()
 
 
 def mcp_tools_to_openai(tools):
@@ -225,23 +196,23 @@ def main():
         sys.exit(
             "MCP_API_KEY is not set.\n"
             "  Local: copy .env.example to .env and fill it in.\n"
-            "  Deploy: set MCP_API_KEY (and MCP_BASE_URL, LLM_BASE_URL, LLM_API_KEY, "
+            "  Deploy: set MCP_API_KEY (and MCP_URL, LLM_BASE_URL, LLM_API_KEY, "
             "LLM_MODEL) as environment variables.\n"
-            "It must match one of pricing-service's HARBOR_MCP_API_KEYS."
+            "Create one under \"API keys\" in the borrower app after signing in. It is shown once."
         )
 
     prompt = " ".join(sys.argv[1:]).strip() or DEFAULT_PROMPT
-    print(f"\n{'='*70}\nLLM: {LLM_MODEL} @ {LLM_BASE_URL}\nMCP: {MCP_BASE}\n{'='*70}")
+    print(f"\n{'='*70}\nLLM: {LLM_MODEL} @ {LLM_BASE_URL}\nMCP: {MCP_URL}\n{'='*70}")
     print(f"\n[USER]\n{prompt}\n")
 
-    mcp = McpSseClient(MCP_BASE, MCP_KEY)
-    mcp.connect()
-    mcp.initialize()
+    mcp = McpClient(MCP_URL, MCP_KEY)
+    server_instructions = mcp.initialize()
     tools = mcp.list_tools()
     print(f"[MCP] discovered tools: {[t['name'] for t in tools]}\n")
 
     openai_tools = mcp_tools_to_openai(tools)
-    messages = [{"role": "user", "content": prompt}]
+    system = SYSTEM_PROMPT + (f"\n\nFrom the server: {server_instructions}" if server_instructions else "")
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
 
     for _turn in range(6):
         message = llm_chat(messages, openai_tools)
@@ -250,6 +221,7 @@ def main():
         tool_calls = message.get("tool_calls") or []
         if not tool_calls:
             print(f"[AGENT — final answer]\n{(message.get('content') or '').strip()}\n")
+            mcp.close()
             return
 
         for call in tool_calls:
@@ -265,8 +237,13 @@ def main():
             # OpenAI tool results must carry the tool_call_id they answer.
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
 
+    mcp.close()
     print("[demo] hit the turn limit without a final answer")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except McpHttpError as error:
+        # A refused key, a revoked key, a rate limit or an unreachable server: say which.
+        sys.exit(f"MCP: {error.explain()}")

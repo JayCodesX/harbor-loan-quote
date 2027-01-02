@@ -14,6 +14,7 @@ import {
   getOrCreateSessionId,
   getStoredAuth,
   isQuoteInFlight,
+  readApiErrorMessage,
 } from './lib/demoApp'
 
 function App() {
@@ -27,6 +28,9 @@ function App() {
   const [registerForm, setRegisterForm] = useState(defaultAuthForm)
   const [subscriptionForm, setSubscriptionForm] = useState(defaultSubscriptionForm)
   const [quoteResult, setQuoteResult] = useState(null)
+  // The option the borrower picked, remembered per quote. Until they pick one, or when the
+  // product they picked is no longer among the quote's options, the suggested option stands.
+  const [optionChoice, setOptionChoice] = useState({ quoteId: null, productId: null })
   const [quoteHistory, setQuoteHistory] = useState([])
   const [locationOptions, setLocationOptions] = useState([])
   const [matchedAgents, setMatchedAgents] = useState([])
@@ -68,6 +72,7 @@ function App() {
     mortgage: `${API_BASE_URL}/loans/mortgage-payment/calculate`,
     amortization: `${API_BASE_URL}/loans/amortization/calculate`,
     rateAlerts: `${API_BASE_URL}/rate-alerts/stream`,
+    apiKeys: `${API_BASE_URL}/account/api-keys`,
   }), [])
 
 const saveAuthState = (nextAuthState) => {
@@ -245,9 +250,14 @@ const saveAuthState = (nextAuthState) => {
         return null
       }
 
+      if (response.status === 429) {
+        // The edge answers a rate limit with an HTML page, which is no use to show.
+        throw new Error('Too many requests. Wait a moment and try again.')
+      }
+
       if (!response.ok) {
         const errorBody = await response.text()
-        throw new Error(errorBody || 'Unable to complete this request.')
+        throw new Error(readApiErrorMessage(errorBody) || 'Unable to complete this request.')
       }
 
       if (response.status === 204 || response.status === 202) {
@@ -443,6 +453,53 @@ const saveAuthState = (nextAuthState) => {
     }
   }
 
+  // API keys (ADR-0059). The list and the full key from a create are returned to the
+  // API keys view and are never kept in this component's state or in browser storage.
+  const apiKeyHeaders = (extraHeaders = {}) => ({
+    Authorization: `Bearer ${authState.accessToken}`,
+    ...extraHeaders,
+    'X-Session-Id': sessionId,
+  })
+
+  const fetchApiKeys = async () => {
+    if (!authState?.accessToken) {
+      setActiveView('auth')
+      return null
+    }
+    const result = await callApi('api-keys', endpoints.apiKeys, {
+      method: 'GET',
+      headers: apiKeyHeaders(),
+    })
+    return Array.isArray(result) ? result : null
+  }
+
+  const handleCreateApiKey = async ({ name, expiresInDays }) => {
+    if (!authState?.accessToken) {
+      setActiveView('auth')
+      return null
+    }
+    return callApi('api-key-create', endpoints.apiKeys, {
+      method: 'POST',
+      headers: apiKeyHeaders({ 'Content-Type': 'application/json' }),
+      // expiresInDays is left out for a key that does not expire.
+      body: JSON.stringify(expiresInDays ? { name, expiresInDays } : { name }),
+    })
+  }
+
+  const handleRevokeApiKey = async (apiKeyId) => {
+    if (!authState?.accessToken) {
+      setActiveView('auth')
+      return null
+    }
+    if (typeof window !== 'undefined' && !window.confirm('Revoke this key? Any agent using it will stop working.')) {
+      return null
+    }
+    return callApi('api-key-revoke', `${endpoints.apiKeys}/${apiKeyId}`, {
+      method: 'DELETE',
+      headers: apiKeyHeaders(),
+    })
+  }
+
   const fetchDirectoryMatches = async (stateCode, countyName) => {
     if (!stateCode || !countyName) {
       setMatchedAgents([])
@@ -497,8 +554,21 @@ const saveAuthState = (nextAuthState) => {
     }
   }
 
+  const selectedProductId =
+    optionChoice.quoteId === quoteResult?.id
+    && (quoteResult?.options ?? []).some((option) => option.productId === optionChoice.productId)
+      ? optionChoice.productId
+      : quoteResult?.suggestedProductId ?? null
+
+  const handleSelectOption = (productId) => {
+    setOptionChoice({ quoteId: quoteResult?.id ?? null, productId })
+  }
+
   const buildRefinePayload = () => ({
     ...refineForm,
+    // The option the lead is captured on. The API falls back to the suggested option when
+    // the refined quote no longer offers this product.
+    selectedProductId,
     annualIncome: Number(refineForm.annualIncome),
     monthlyDebts: Number(refineForm.monthlyDebts),
     creditScore: Number(refineForm.creditScore),
@@ -594,7 +664,10 @@ const saveAuthState = (nextAuthState) => {
       await captureAuthConsents(result.accessToken, 'borrower_auth_signin')
       await attachSessionQuotes(result.accessToken)
       const hydrated = await hydrateBorrowerContext(result.accessToken)
-      setActiveView((quoteResult || hydrated?.currentQuote) ? 'quote-refine' : 'home')
+      // The calls above take a moment. If the user has already opened another screen, leave
+      // them there: only move on from the sign-in screen itself.
+      const nextView = (quoteResult || hydrated?.currentQuote) ? 'quote-refine' : 'home'
+      setActiveView((current) => (current === 'auth' ? nextView : current))
     }
   }
 
@@ -613,7 +686,10 @@ const saveAuthState = (nextAuthState) => {
       await captureAuthConsents(result.accessToken, 'borrower_auth_register')
       await attachSessionQuotes(result.accessToken)
       const hydrated = await hydrateBorrowerContext(result.accessToken)
-      setActiveView((quoteResult || hydrated?.currentQuote) ? 'quote-refine' : 'home')
+      // The calls above take a moment. If the user has already opened another screen, leave
+      // them there: only move on from the sign-in screen itself.
+      const nextView = (quoteResult || hydrated?.currentQuote) ? 'quote-refine' : 'home'
+      setActiveView((current) => (current === 'auth' ? nextView : current))
     }
   }
 
@@ -869,7 +945,12 @@ const saveAuthState = (nextAuthState) => {
       handleAmortizationSubmit={handleAmortizationSubmit}
       quoteHistory={quoteHistory}
       onSelectBorrowerQuote={loadBorrowerQuote}
+      selectedProductId={selectedProductId}
+      onSelectOption={handleSelectOption}
       onDeleteBorrowerQuote={handleDeleteBorrowerQuote}
+      onLoadApiKeys={fetchApiKeys}
+      onCreateApiKey={handleCreateApiKey}
+      onRevokeApiKey={handleRevokeApiKey}
       showSubscribePanel={showSubscribePanel}
       onSubscribeClick={() => setShowSubscribePanel(true)}
       onCloseSubscribePanel={() => { setShowSubscribePanel(false); setSubscriptionMessage('') }}

@@ -5,6 +5,15 @@ Protocol (MCP)**. pricing-service exposes its pricing logic as MCP tools
 (ADR-0051, ADR-0053); this client lets a real model discover and call them to
 answer a natural-language question — the agent reasons, the engine prices.
 
+To connect Claude Code or Claude Desktop instead of this demo, see
+[Connect an AI client](../docs/connect-an-ai-client.md).
+
+| File | What it is |
+|---|---|
+| `harbor_agent_demo.py` | A model calling the tools, through any OpenAI-compatible provider |
+| `harbor_stdio_bridge.py` | A bridge for clients that can only start a local program, such as the config file of Claude Desktop |
+| `harbor_mcp_http.py` | The Streamable HTTP transport both of them use (ADR-0060) |
+
 ## What it demonstrates
 
 ```
@@ -19,7 +28,7 @@ answer a natural-language question — the agent reasons, the engine prices.
           │                                   │
           │◄──────── real numbers ────────────┘
           ▼
-   Ollama model ──(4) final answer from real data (no hallucinated rates)
+   Ollama model ──(4) final answer built from the engine's numbers
 ```
 
 The model's knowledge of *what it can do* comes entirely from MCP discovery, not
@@ -28,15 +37,12 @@ here with no client change.
 
 ## Prerequisites
 
-1. **pricing-service running with the MCP gateway on**, reachable at
-   `MCP_BASE_URL` (default `http://localhost:8084`):
-   ```bash
-   cd pricing-service
-   HARBOR_MCP_ENABLED=true HARBOR_MCP_API_KEYS=test-key-123 HARBOR_MCP_RPM=1000 \
-     DB_URL='jdbc:mysql://localhost:3307/mortgage_pricing?...' \
-     mvn spring-boot:run
-   ```
-   (needs MySQL + Redis from `docker compose up -d mysql redis`.)
+1. **The stack running** (`docker compose up -d --build` from the repository
+   root). The edge serves the MCP endpoint at `MCP_URL`, by default
+   `http://localhost:8088/mcp`. Nothing else has to be started or published.
+
+   **An API key of your own.** Sign in to the borrower app, open "API keys",
+   create a key and copy it. It is shown once. Put it in `MCP_API_KEY`.
 
 2. **A tool-capable LLM behind an OpenAI-compatible endpoint.** Any provider works
    (see the table below); the default is local Ollama. Options:
@@ -60,8 +66,9 @@ cp .env.example .env    # then edit .env  (.env is gitignored)
 
 | Var | Default | Meaning |
 |---|---|---|
-| `MCP_BASE_URL` | `http://localhost:8084` | pricing-service base URL (its public URL when deployed) |
-| `MCP_API_KEY` | **required** | `X-API-Key` for the MCP gateway (ADR-0053); must match a `HARBOR_MCP_API_KEYS` value. No default — it's a credential. |
+| `MCP_URL` | `http://localhost:8088/mcp` | Harbor's MCP endpoint, through the edge (`https://<your-domain>/mcp` when deployed) |
+| `MCP_CA_FILE` | none | a certificate file to trust, for HTTPS against a local stack (`nginx/certs/localhost.crt`) |
+| `MCP_API_KEY` | **required** | Your own API key, created under "API keys" in the borrower app (ADR-0059). Sent as `X-API-Key`. No default: it is a credential. |
 | `LLM_BASE_URL` | `http://localhost:11434/v1` | OpenAI-compatible base URL for the LLM provider |
 | `LLM_API_KEY` | `ollama` | bearer key for the provider (any value for local Ollama; a real key elsewhere) |
 | `LLM_MODEL` | `gpt-oss:120b-cloud` | model name (must support tool calling) |
@@ -95,9 +102,16 @@ message telling you how to set it — nothing insecure is baked in as a fallback
 
 ## Notes
 
-- Pure Python **standard library** — no pip install. The MCP SSE transport is
-  implemented directly (background thread reads the event stream, requests are
-  correlated to responses by JSON-RPC id), which also documents the raw protocol.
+- Pure Python **standard library**, with no pip install. The Streamable HTTP
+  transport is implemented directly in `harbor_mcp_http.py` (one POST per message,
+  answered on the same request as JSON or a short event stream), which also
+  documents the raw protocol.
+- When the key is refused, revoked mid-run or rate limited, the client stops and
+  says which in one sentence.
+- The client sends a system message telling the model to take every rate, payment,
+  limit and eligibility rule from a tool result, and adds the server's own
+  instructions to it. A model can still wrap the engine's numbers in general advice
+  of its own (for example suggesting a rate lock, which Harbor does not offer).
 - Security: the MCP gateway requires the API key and rate-limits per key
   (ADR-0053), so this client is subject to the same boundary a third-party agent
   would be.

@@ -7,7 +7,7 @@ closed). See ADR-0055 for why this topology.
 ```
 Internet ──TLS──► Cloudflare edge ──tunnel (outbound from the VM)──► cloudflared
    oraroute.com ─────────────────────────────────► edge-tunnel (nginx :80) ─► web / api / admin
-   pricing.oraroute.com ──────────────────────────► pricing-service:8084 (MCP)
+   pricing.oraroute.com/mcp ──► edge-tunnel ──────► pricing-service:8084 (MCP, /mcp only)
 ```
 
 **What you need:** an Oracle Cloud account, a domain on Cloudflare (`oraroute.com`),
@@ -56,8 +56,8 @@ cd harbor-loan-quote
 
 ```bash
 cp .env.prod.example .env.prod
-# Generate the RS256 keypair + HMAC secrets per the comments at the top of the file,
-# and set HARBOR_MCP_API_KEYS to a fresh key:  openssl rand -hex 24
+# Generate the RS256 keypair + HMAC secrets per the comments at the top of the file.
+# There is no MCP key to set: keys are created per account in the app.
 nano .env.prod            # fill in every CHANGE_ME
 ```
 
@@ -111,8 +111,11 @@ curl -sI https://oraroute.com | head -1                      # 200/301 from the 
 curl -s https://oraroute.com/actuator/health                 # {"status":"UP"}
 
 # MCP server, its own subdomain:
-curl -s -o /dev/null -w "%{http_code}\n" https://pricing.oraroute.com/sse          # 401 (no key) = gateway working
-curl -s -o /dev/null -w "%{http_code}\n" -H "X-API-Key: <your key>" https://pricing.oraroute.com/sse   # 200
+INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
+H='-H Content-Type:application/json -H Accept:application/json,text/event-stream'
+curl -s -o /dev/null -w "%{http_code}\n" -X POST $H -d "$INIT" https://pricing.oraroute.com/mcp                             # 401 (no key) = gateway working
+curl -s -o /dev/null -w "%{http_code}\n" -X POST $H -d "$INIT" -H "X-API-Key: <your key>" https://pricing.oraroute.com/mcp   # 200
+curl -s -o /dev/null -w "%{http_code}\n" https://pricing.oraroute.com/internal/quotes/calculate                             # 404 = nothing else is routed
 ```
 
 Then point the **agent demo** at the deployed MCP server — a real LLM calling your
@@ -120,7 +123,7 @@ engine over the public internet:
 
 ```bash
 cd mcp-client-demo
-MCP_BASE_URL=https://pricing.oraroute.com MCP_API_KEY=<your key> \
+MCP_URL=https://pricing.oraroute.com/mcp MCP_API_KEY=<your key> \
   python3 harbor_agent_demo.py
 ```
 
@@ -169,8 +172,8 @@ Cloudflare Access application over the apex `oraroute.com` — one change, no re
 
 - **No inbound ports needed.** The tunnel is outbound, so the OCI security list can
   stay at its default (only SSH/22). Don't open 80/443 — you don't need to.
-- **Rotate the MCP key** by adding a second value to `HARBOR_MCP_API_KEYS`
-  (comma-separated), redeploying, moving clients over, then removing the old one.
+- **Rotate an MCP key** from the account page: create a new key, move the agent to
+  it, then revoke the old one. No redeploy is needed.
 - **ARM shapes are ARM64** — every image here is multi-arch (mysql, redis,
   redpanda, nginx, cloudflared, otel-lgtm, and the Temurin JRE base), so builds work
   natively on Ampere.

@@ -48,6 +48,20 @@ public class UserTokenAuthorizationService {
         return resolveTokenContext(authorizationHeader).subject();
     }
 
+    /** Who a token belongs to, and whether it carries the admin role. */
+    public record SignedInUser(String subject, boolean admin) {
+    }
+
+    /**
+     * Validates the token and says who it belongs to.
+     *
+     * @throws IllegalArgumentException when the token is missing, invalid or expired
+     */
+    public SignedInUser signedInUser(String authorizationHeader) {
+        TokenContext tokenContext = resolveTokenContext(authorizationHeader);
+        return new SignedInUser(tokenContext.subject(), tokenContext.roles().contains("ADMIN"));
+    }
+
     public void requireAdminUser(String authorizationHeader) {
         TokenContext tokenContext = resolveTokenContext(authorizationHeader);
         if (!tokenContext.roles().contains("ADMIN")) {
