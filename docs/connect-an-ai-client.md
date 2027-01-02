@@ -71,7 +71,9 @@ To keep the key out of a file that is shared with a team, put the server in a pr
 }
 ```
 
-To remove it: `claude mcp remove harbor`.
+Claude Code asks you to approve a server that comes from a project file the first time you open that project. If the variable is not set it says so (`Missing environment variables: HARBOR_MCP_API_KEY`).
+
+To remove the server added with the command above: `claude mcp remove harbor`.
 
 ## Claude Desktop, through its config file
 
@@ -133,6 +135,6 @@ Revoking a key on the API keys screen stops a connected client on its next messa
 | Key checks, revoke on the next message, session end | `AgentApiKeyOverTheWireIntegrationTest` |
 | The bridge works with a real stdio MCP client | `AgentApiKeyOverTheWireIntegrationTest` (the two bridge tests) |
 | The edge serves `/mcp` and nothing else of pricing-service | `e2e/tests/api-keys.spec.js`, in a browser against the running stack |
-| Claude Code connects and Claude calls the tools | Done by hand on 2027-01-01 with Claude Code 2.1.356 against a local stack. `claude mcp list` reported `harbor` as connected, and a Claude Code session running a Claude model called `getRateQuote` twice and `listLoanPrograms` once with no errors. Its figures matched the stack's, and the server recorded the session against the key. This is a manual check, not an automated test |
+| Claude Code connects and Claude calls the tools | Done by hand on 2027-01-01 with Claude Code 2.1.356 against a local stack. `claude mcp list` reported `harbor` as connected, and a Claude Code session running a Claude model called `getRateQuote` twice and `listLoanPrograms` once with no errors. Its figures matched the stack's, and the server recorded the session against the key. This is a manual check, not an automated test. The server was added with the `claude mcp add` command. The `.mcp.json` form was checked as far as Claude Code reading it and filling in the variable, not through its approval prompt |
 | Claude Desktop starts the bridge from its config file | The bridge was run with the exact command and environment of the config entry above and answered. Asking a question inside Claude Desktop itself has not been done yet |
 | A custom connector from claude.ai or Claude Desktop | Not proven. It needs a deployed stack with a public HTTPS address. The nginx and tunnel configs for that are checked for syntax and routing only |
